@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import ModalAutenticacao from '@/components/ModalAutenticacao';
 
 type PeriodoOcupado = {
   check_in: string;
@@ -25,8 +26,19 @@ function obterDataHojeLocal(): string {
   return `${ano}-${mes}-${dia}`;
 }
 
-export default function WidgetReserva({ imovel }: { imovel: ImovelReservavel }) {
+export default function WidgetReserva({
+  imovel,
+  checkInInicial,
+  checkOutInicial,
+  hospedesIniciais,
+}: {
+  imovel: ImovelReservavel;
+  checkInInicial?: string;
+  checkOutInicial?: string;
+  hospedesIniciais?: string;
+}) {
   const router = useRouter();
+  const maxHospedes = Math.max(1, Number(imovel.guests) || 10);
   const [periodosOcupados, setPeriodosOcupados] = useState<PeriodoOcupado[]>([]);
   const [carregandoDisponibilidade, setCarregandoDisponibilidade] = useState(true);
   const [imovelCarregadoId, setImovelCarregadoId] = useState<string | null>(null);
@@ -34,13 +46,18 @@ export default function WidgetReserva({ imovel }: { imovel: ImovelReservavel }) 
   const [erroDisponibilidade, setErroDisponibilidade] = useState('');
   const [mensagem, setMensagem] = useState('');
   const [mesAtual, setMesAtual] = useState(() => new Date());
-  const [checkIn, setCheckIn] = useState<string | null>(null);
-  const [checkOut, setCheckOut] = useState<string | null>(null);
-  const [hospedes, setHospedes] = useState(1);
+  const [checkIn, setCheckIn] = useState<string | null>(checkInInicial ?? null);
+  const [checkOut, setCheckOut] = useState<string | null>(checkOutInicial ?? null);
+  const [hospedes, setHospedes] = useState(() => {
+    const quantidade = Number(hospedesIniciais);
+    return Number.isInteger(quantidade) && quantidade >= 1 && quantidade <= maxHospedes
+      ? quantidade
+      : 1;
+  });
   const [reservando, setReservando] = useState(false);
+  const [modalAutenticacaoAberto, setModalAutenticacaoAberto] = useState(false);
 
   const hojeStr = obterDataHojeLocal();
-  const maxHospedes = Math.max(1, Number(imovel.guests) || 10);
 
   useEffect(() => {
     let ativo = true;
@@ -75,8 +92,6 @@ export default function WidgetReserva({ imovel }: { imovel: ImovelReservavel }) 
         if (!ativo) return;
         setPeriodosOcupados([...ativas, ...bloqueiosExtras]);
         setErroDisponibilidade('');
-        setCheckIn(null);
-        setCheckOut(null);
         setMensagem('');
       } catch (error) {
         if (!ativo) return;
@@ -177,10 +192,10 @@ export default function WidgetReserva({ imovel }: { imovel: ImovelReservavel }) 
     setReservando(true);
     setMensagem('');
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { user }, error: erroAutenticacao } = await supabase.auth.getUser();
+      if (erroAutenticacao) throw erroAutenticacao;
       if (!user) {
-        setMensagem('Faça login para concluir sua solicitação.');
-        router.push(`/?redirect=/imovel/${imovel.id}`);
+        setModalAutenticacaoAberto(true);
         return;
       }
 
@@ -270,6 +285,7 @@ export default function WidgetReserva({ imovel }: { imovel: ImovelReservavel }) 
     ano > hoje.getFullYear() || (ano === hoje.getFullYear() && mes > hoje.getMonth());
 
   return (
+    <>
     <div className="sticky top-28 rounded-2xl border border-gray-200 bg-white p-6 shadow-xl">
       <div className="mb-4 flex items-baseline justify-between">
         <div>
@@ -425,5 +441,14 @@ export default function WidgetReserva({ imovel }: { imovel: ImovelReservavel }) 
         </div>
       )}
     </div>
+    <ModalAutenticacao
+      aberto={modalAutenticacaoAberto}
+      aoFechar={() => setModalAutenticacaoAberto(false)}
+      aoAutenticar={() => {
+        setModalAutenticacaoAberto(false);
+        void confirmarReserva();
+      }}
+    />
+    </>
   );
 }

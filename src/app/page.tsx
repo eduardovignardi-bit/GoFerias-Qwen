@@ -1,160 +1,414 @@
 'use client';
-import { useState } from 'react';
+
+import { FormEvent, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { supabase } from '@/lib/supabase';
+import GaleriaCard from './marketplace/GaleriaCard';
+import ModalAutenticacao from '@/components/ModalAutenticacao';
 import LogoGoFerias from '@/components/LogoGoFerias';
+import { supabase } from '@/lib/supabase';
 
-export default function TelaInicial() {
+type Imovel = {
+  id: string;
+  title?: string | null;
+  location?: string | null;
+  city?: string | null;
+  state?: string | null;
+  guests?: number | null;
+  price_per_night?: number | string | null;
+  cleaning_fee?: number | string | null;
+  images?: unknown;
+  image_url?: string | null;
+};
+
+type IntencaoAutenticacao =
+  | { tipo: 'reservar'; imovelId: string }
+  | { tipo: 'favoritar' }
+  | null;
+
+function dataLocalHoje(): string {
+  const hoje = new Date();
+  return `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
+}
+
+function urlDoImovel(imovelId: string, checkIn: string, checkOut: string, hospedes: number): string {
+  const parametros = new URLSearchParams();
+  if (checkIn && checkOut) {
+    parametros.set('checkIn', checkIn);
+    parametros.set('checkOut', checkOut);
+  }
+  parametros.set('guests', String(hospedes));
+  return `/imovel/${imovelId}?${parametros.toString()}`;
+}
+
+export default function Vitrine() {
   const router = useRouter();
-  const [modoCadastro, setModoCadastro] = useState(false);
-  const [tipoUsuario, setTipoUsuario] = useState<'guest' | 'host'>('guest');
-  const [email, setEmail] = useState('');
-  const [senha, setSenha] = useState('');
-  const [carregando, setCarregando] = useState(false);
+  const [imoveis, setImoveis] = useState<Imovel[]>([]);
+  const [resultados, setResultados] = useState<Imovel[] | null>(null);
+  const [destino, setDestino] = useState('');
+  const [checkIn, setCheckIn] = useState('');
+  const [checkOut, setCheckOut] = useState('');
+  const [hospedes, setHospedes] = useState(2);
+  const [carregando, setCarregando] = useState(true);
+  const [buscando, setBuscando] = useState(false);
+  const [erro, setErro] = useState('');
+  const [mensagem, setMensagem] = useState('');
+  const [usuarioAutenticado, setUsuarioAutenticado] = useState(false);
+  const [modalAutenticacaoAberto, setModalAutenticacaoAberto] = useState(false);
+  const [intencaoAutenticacao, setIntencaoAutenticacao] = useState<IntencaoAutenticacao>(null);
 
-  const handleAutenticacao = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setCarregando(true);
+  useEffect(() => {
+    let ativo = true;
 
-    try {
-      if (modoCadastro) {
-        const { data, error } = await supabase.auth.signUp({
-          email,
-          password: senha,
-        });
+    const carregarImoveis = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('properties')
+          .select('*')
+          .eq('is_active', true)
+          .order('created_at', { ascending: false });
+
         if (error) throw error;
-
-        if (data.user) {
-          await supabase.from('profiles').upsert([
-            {
-              id: data.user.id,
-              email,
-              role: tipoUsuario,
-            },
-          ]);
-        }
-
-        alert('Conta criada com sucesso!');
-        router.push(tipoUsuario === 'host' ? '/anfitriao' : '/marketplace');
-      } else {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email,
-          password: senha,
-        });
-        if (error) throw error;
-
-        if (data.user) {
-          const { data: perfil } = await supabase
-            .from('profiles')
-            .select('role')
-            .eq('id', data.user.id)
-            .single();
-
-          router.push(perfil?.role === 'host' ? '/anfitriao' : '/marketplace');
-        }
+        if (ativo) setImoveis((data || []) as Imovel[]);
+      } catch (erroConsulta) {
+        console.error('Erro ao carregar imóveis em destaque:', erroConsulta);
+        if (ativo) setErro('Não foi possível carregar os imóveis agora. Tente novamente.');
+      } finally {
+        if (ativo) setCarregando(false);
       }
-    } catch (err: any) {
-      alert(err.message || 'Erro ao acessar sua conta.');
+    };
+
+    void carregarImoveis();
+    return () => {
+      ativo = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let ativo = true;
+    const atualizarUsuario = async () => {
+      const { data, error } = await supabase.auth.getUser();
+      if (!ativo) return;
+      if (error) {
+        console.error('Erro ao verificar autenticação:', error);
+        return;
+      }
+      setUsuarioAutenticado(Boolean(data.user));
+    };
+
+    void atualizarUsuario();
+    const { data: listener } = supabase.auth.onAuthStateChange((_evento, session) => {
+      setUsuarioAutenticado(Boolean(session?.user));
+    });
+
+    return () => {
+      ativo = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  const listaVisivel = useMemo(
+    () => (resultados || imoveis.slice(0, 6)),
+    [imoveis, resultados]
+  );
+
+  const buscar = async (evento: FormEvent<HTMLFormElement>) => {
+    evento.preventDefault();
+    setErro('');
+    setMensagem('');
+
+    if (Boolean(checkIn) !== Boolean(checkOut)) {
+      setErro('Informe as datas de check-in e check-out.');
+      return;
+    }
+    if (checkIn && (checkIn < dataLocalHoje() || checkOut <= checkIn)) {
+      setErro('Escolha datas futuras e um check-out posterior ao check-in.');
+      return;
+    }
+
+    setBuscando(true);
+    try {
+      const termo = destino.trim().toLocaleLowerCase('pt-BR');
+      let encontrados = imoveis.filter((imovel) => {
+        const localizacao = [imovel.title, imovel.location, imovel.city, imovel.state]
+          .filter(Boolean)
+          .join(' ')
+          .toLocaleLowerCase('pt-BR');
+        const comportaHospedes = !imovel.guests || Number(imovel.guests) >= hospedes;
+        return (!termo || localizacao.includes(termo)) && comportaHospedes;
+      });
+
+      if (checkIn && checkOut && encontrados.length > 0) {
+        const ids = encontrados.map((imovel) => imovel.id);
+        const [reservas, bloqueios] = await Promise.all([
+          supabase
+            .from('bookings')
+            .select('property_id, check_in, check_out, status')
+            .in('property_id', ids)
+            .lt('check_in', checkOut)
+            .gt('check_out', checkIn),
+          supabase
+            .from('blocked_dates')
+            .select('property_id, start_date, end_date')
+            .in('property_id', ids)
+            .lt('start_date', checkOut)
+            .gt('end_date', checkIn),
+        ]);
+        if (reservas.error) throw reservas.error;
+        if (bloqueios.error) throw bloqueios.error;
+
+        const ocupados = new Set(
+          (reservas.data || [])
+            .filter((reserva) => !['cancelled', 'canceled', 'rejected'].includes(reserva.status || ''))
+            .map((reserva) => reserva.property_id)
+        );
+        for (const bloqueio of bloqueios.data || []) ocupados.add(bloqueio.property_id);
+        encontrados = encontrados.filter((imovel) => !ocupados.has(imovel.id));
+      }
+
+      setResultados(encontrados);
+      if (encontrados.length === 0) setMensagem('Não encontramos imóveis para esses critérios. Ajuste a busca e tente novamente.');
+    } catch (erroBusca) {
+      console.error('Erro ao buscar disponibilidade dos imóveis:', erroBusca);
+      setErro('Não foi possível concluir a busca. Tente novamente.');
     } finally {
-      setCarregando(false);
+      setBuscando(false);
     }
   };
 
+  const abrirAutenticacao = async (intencao: Exclude<IntencaoAutenticacao, null>) => {
+    const { data, error } = await supabase.auth.getUser();
+    if (error) {
+      console.error('Erro ao verificar autenticação:', error);
+      setErro('Não foi possível verificar sua sessão. Tente novamente.');
+      return;
+    }
+
+    if (data.user) {
+      setUsuarioAutenticado(true);
+      if (intencao.tipo === 'reservar') {
+        router.push(urlDoImovel(intencao.imovelId, checkIn, checkOut, hospedes));
+      } else {
+        setMensagem('A opção de salvar favoritos estará disponível em breve.');
+      }
+      return;
+    }
+
+    setIntencaoAutenticacao(intencao);
+    setModalAutenticacaoAberto(true);
+  };
+
+  const concluirAutenticacao = () => {
+    setUsuarioAutenticado(true);
+    setModalAutenticacaoAberto(false);
+    if (intencaoAutenticacao?.tipo === 'reservar') {
+      router.push(urlDoImovel(intencaoAutenticacao.imovelId, checkIn, checkOut, hospedes));
+    } else if (intencaoAutenticacao?.tipo === 'favoritar') {
+      setMensagem('A opção de salvar favoritos estará disponível em breve.');
+    }
+    setIntencaoAutenticacao(null);
+  };
+
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-4 font-sans text-[#222222]">
-      <div className="bg-white rounded-3xl border border-gray-200 shadow-xl max-w-md w-full p-8">
-        <div className="flex justify-center mb-3">
-          <LogoGoFerias />
+    <main className="min-h-screen bg-white font-sans text-[#222222]">
+      <header className="border-b border-gray-100 bg-white">
+        <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
+          <Link href="/" aria-label="GoFérias - página inicial">
+            <LogoGoFerias />
+          </Link>
+          <nav className="flex items-center gap-2 sm:gap-5" aria-label="Navegação principal">
+            <Link href="/anfitriao" className="hidden text-sm font-semibold text-[#155E75] hover:underline sm:block">
+              Anuncie seu espaço
+            </Link>
+            {usuarioAutenticado ? (
+              <Link href="/marketplace" className="rounded-full bg-[#155E75] px-4 py-2 text-sm font-bold text-white hover:bg-[#104b5e]">
+                Explorar imóveis
+              </Link>
+            ) : (
+              <Link href="/login" className="rounded-full border border-gray-300 px-4 py-2 text-sm font-bold text-gray-800 transition hover:border-[#155E75] hover:text-[#155E75]">
+                Entrar
+              </Link>
+            )}
+          </nav>
+        </div>
+      </header>
+
+      <section className="relative overflow-hidden bg-[#f2f8f8]">
+        <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:py-24">
+          <div className="relative z-10">
+            <p className="mb-4 text-sm font-bold uppercase tracking-[0.18em] text-[#E87722]">
+              Sua próxima viagem começa aqui
+            </p>
+            <h1 className="max-w-2xl text-4xl font-extrabold leading-tight tracking-tight text-[#123c49] sm:text-5xl lg:text-6xl">
+              Férias do seu jeito, direto com quem recebe.
+            </h1>
+            <p className="mt-5 max-w-xl text-base leading-7 text-gray-600 sm:text-lg">
+              Encontre casas e apartamentos para curtir cada destino com mais liberdade e sem taxas escondidas.
+            </p>
+
+            <form onSubmit={buscar} className="mt-8 grid gap-3 rounded-3xl border border-gray-100 bg-white p-4 shadow-xl sm:grid-cols-2 lg:grid-cols-4 lg:rounded-full lg:p-2">
+              <label className="min-w-0 px-3 py-2">
+                <span className="block text-xs font-bold uppercase tracking-wide text-gray-500">Destino</span>
+                <input
+                  type="search"
+                  value={destino}
+                  onChange={(event) => setDestino(event.target.value)}
+                  placeholder="Cidade ou região"
+                  className="mt-1 w-full bg-transparent text-sm outline-none placeholder:text-gray-400"
+                />
+              </label>
+              <label className="min-w-0 border-gray-200 px-3 py-2 sm:border-l">
+                <span className="block text-xs font-bold uppercase tracking-wide text-gray-500">Check-in</span>
+                <input
+                  type="date"
+                  value={checkIn}
+                  onChange={(event) => setCheckIn(event.target.value)}
+                  className="mt-1 w-full bg-transparent text-sm outline-none"
+                />
+              </label>
+              <label className="min-w-0 border-gray-200 px-3 py-2 sm:border-l">
+                <span className="block text-xs font-bold uppercase tracking-wide text-gray-500">Check-out</span>
+                <input
+                  type="date"
+                  min={checkIn || undefined}
+                  value={checkOut}
+                  onChange={(event) => setCheckOut(event.target.value)}
+                  className="mt-1 w-full bg-transparent text-sm outline-none"
+                />
+              </label>
+              <div className="flex items-center gap-2 border-gray-200 px-3 py-2 sm:border-l">
+                <label className="min-w-0 flex-1">
+                  <span className="block text-xs font-bold uppercase tracking-wide text-gray-500">Hóspedes</span>
+                  <select
+                    value={hospedes}
+                    onChange={(event) => setHospedes(Number(event.target.value))}
+                    className="mt-1 w-full bg-transparent text-sm outline-none"
+                  >
+                    {Array.from({ length: 10 }, (_, index) => index + 1).map((quantidade) => (
+                      <option key={quantidade} value={quantidade}>
+                        {quantidade} {quantidade === 1 ? 'hóspede' : 'hóspedes'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="submit"
+                  disabled={buscando}
+                  aria-label="Buscar imóveis"
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#E87722] text-xl text-white transition hover:bg-[#d16617] disabled:bg-gray-300"
+                >
+                  {buscando ? '…' : '⌕'}
+                </button>
+              </div>
+            </form>
+            {erro && <p className="mt-3 text-sm font-medium text-red-700" role="alert">{erro}</p>}
+          </div>
+
+          <div className="relative hidden min-h-[360px] lg:block">
+            <div className="absolute inset-4 rotate-2 rounded-[2rem] bg-[#155E75]/10" />
+            <div className="absolute inset-0 overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#155E75] to-[#69a5a9] p-10 text-white shadow-xl">
+              <div className="flex h-full flex-col justify-between rounded-[1.5rem] border border-white/30 p-8">
+                <span className="text-sm font-bold uppercase tracking-[0.2em] text-white/80">Viaje com mais leveza</span>
+                <div>
+                  <p className="text-5xl font-extrabold">Seu lugar.</p>
+                  <p className="mt-2 text-5xl font-extrabold text-[#ffd7b7]">Seu tempo.</p>
+                  <p className="mt-6 max-w-sm text-base leading-7 text-white/85">
+                    A estadia perfeita está a poucos cliques de distância.
+                  </p>
+                </div>
+                <span className="self-end text-5xl" aria-hidden="true">✦</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="imoveis" className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16">
+        <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-sm font-bold uppercase tracking-[0.15em] text-[#E87722]">
+              {resultados ? 'Sua busca' : 'Escolhas para você'}
+            </p>
+            <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">
+              {resultados ? 'Imóveis encontrados' : 'Imóveis em Destaque'}
+            </h2>
+          </div>
+          <Link href="/marketplace" className="text-sm font-bold text-[#155E75] hover:underline">
+            Ver todos os imóveis →
+          </Link>
         </div>
 
-        <p className="text-center text-sm text-gray-500 mb-6">
-          {modoCadastro
-            ? 'Crie sua conta gratuita para viajar ou anunciar'
-            : 'Entre na sua conta para continuar'}
-        </p>
-
-        {modoCadastro && (
-          <div className="grid grid-cols-2 gap-2 p-1 bg-gray-100 rounded-xl mb-5">
-            <button
-              type="button"
-              onClick={() => setTipoUsuario('guest')}
-              className={`py-2 text-xs font-bold rounded-lg transition ${
-                tipoUsuario === 'guest'
-                  ? 'bg-white text-[#155E75] shadow-xs'
-                  : 'text-gray-500 hover:text-gray-800'
-              }`}
-            >
-              Sou Viajante
-            </button>
-            <button
-              type="button"
-              onClick={() => setTipoUsuario('host')}
-              className={`py-2 text-xs font-bold rounded-lg transition ${
-                tipoUsuario === 'host'
-                  ? 'bg-white text-[#E87722] shadow-xs'
-                  : 'text-gray-500 hover:text-gray-800'
-              }`}
-            >
-              Sou Anfitrião
-            </button>
+        {mensagem && <p className="mb-5 text-sm text-gray-600" role="status">{mensagem}</p>}
+        {carregando ? (
+          <p className="py-12 text-center text-sm text-gray-500" role="status">Carregando imóveis...</p>
+        ) : erro && imoveis.length === 0 ? (
+          <p className="py-12 text-center text-sm text-red-700" role="alert">{erro}</p>
+        ) : listaVisivel.length === 0 ? (
+          <p className="rounded-2xl bg-gray-50 px-6 py-12 text-center text-sm text-gray-600">
+            Nenhum imóvel corresponde à busca. Tente outras datas ou outro destino.
+          </p>
+        ) : (
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {listaVisivel.map((imovel) => (
+              <article key={imovel.id} className="group overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg">
+                <div className="relative aspect-[4/3] overflow-hidden bg-gray-100">
+                  <Link href={urlDoImovel(imovel.id, checkIn, checkOut, hospedes)} aria-label={`Ver ${imovel.title || 'imóvel'}`}>
+                    <GaleriaCard imovel={imovel} mostrarControles={false} />
+                  </Link>
+                  <button
+                    type="button"
+                    aria-label="Favoritar imóvel"
+                    onClick={() => void abrirAutenticacao({ tipo: 'favoritar' })}
+                    className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-white/95 text-xl text-gray-700 shadow transition hover:scale-105 hover:text-[#E87722]"
+                  >
+                    ♡
+                  </button>
+                </div>
+                <div className="p-4">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-[#155E75]">
+                    {[imovel.city, imovel.state].filter(Boolean).join(', ') || imovel.location || 'Brasil'}
+                  </p>
+                  <h3 className="mt-1 line-clamp-1 text-lg font-bold text-gray-900">{imovel.title || 'Acomodação para temporada'}</h3>
+                  <p className="mt-1 text-sm text-gray-500">
+                    {imovel.guests ? `Até ${imovel.guests} hóspedes` : 'Confira os detalhes do imóvel'}
+                  </p>
+                  <div className="mt-4 flex items-end justify-between gap-3">
+                    <p className="text-sm text-gray-600">
+                      <strong className="text-base text-gray-900">
+                        R$ {Number(imovel.price_per_night || 0).toLocaleString('pt-BR')}
+                      </strong>{' '}
+                      / noite
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void abrirAutenticacao({ tipo: 'reservar', imovelId: imovel.id })}
+                      className="rounded-full bg-[#E87722] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#d16617]"
+                    >
+                      Reservar
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ))}
           </div>
         )}
+      </section>
 
-        <form onSubmit={handleAutenticacao} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">
-              E-mail
-            </label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="seuemail@exemplo.com"
-              className="w-full px-4 py-3 border border-gray-300 rounded-xl text-sm focus:outline-none focus:border-[#155E75] transition"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">
-              Senha
-            </label>
-            <input
-              type="password"
-              required
-              minLength={6}
-              value={senha}
-              onChange={(e) => setSenha(e.target.value)}
-              placeholder="••••••••"
-              className="w-full px-4 py-3 border border-gray-300 rounded-xl text-sm focus:outline-none focus:border-[#155E75] transition"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={carregando}
-            className="w-full py-3.5 bg-[#E87722] hover:bg-[#d16617] text-white font-bold rounded-xl text-sm transition shadow-sm disabled:bg-gray-300"
-          >
-            {carregando
-              ? 'Carregando...'
-              : modoCadastro
-              ? 'Criar conta gratuita'
-              : 'Entrar na Plataforma'}
-          </button>
-        </form>
-
-        <div className="mt-6 pt-5 border-t border-gray-100 text-center">
-          <button
-            type="button"
-            onClick={() => setModoCadastro(!modoCadastro)}
-            className="text-sm font-semibold text-[#155E75] hover:underline"
-          >
-            {modoCadastro
-              ? 'Já tem uma conta? Faça login aqui'
-              : 'Ainda não tem conta? Cadastre-se grátis'}
-          </button>
+      <footer className="border-t border-gray-100 bg-[#f8fafb] py-8">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 text-sm text-gray-500 sm:flex-row sm:px-6">
+          <LogoGoFerias />
+          <p>Encontre seu próximo lugar para chamar de férias.</p>
         </div>
-      </div>
-    </div>
+      </footer>
+
+      <ModalAutenticacao
+        aberto={modalAutenticacaoAberto}
+        aoFechar={() => {
+          setModalAutenticacaoAberto(false);
+          setIntencaoAutenticacao(null);
+        }}
+        aoAutenticar={concluirAutenticacao}
+      />
+    </main>
   );
 }

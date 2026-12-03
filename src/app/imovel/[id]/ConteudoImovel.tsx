@@ -65,7 +65,13 @@ function coordenadasValidas(lat: unknown, lon: unknown): Coordenadas | null {
   return { lat: latitude, lon: longitude };
 }
 
-export default function ConteudoImovel({ imovelId }: { imovelId: string }) {
+export default function ConteudoImovel({
+  imovelId,
+  buscaInicial,
+}: {
+  imovelId: string;
+  buscaInicial?: { checkIn?: string; checkOut?: string; guests?: string };
+}) {
   const [resultado, setResultado] = useState<ResultadoImovel | null>(null);
   const [coords, setCoords] = useState<Coordenadas>({ lat: -27.5954, lon: -48.548 });
   const [verTodasFotos, setVerTodasFotos] = useState(false);
@@ -304,7 +310,12 @@ export default function ConteudoImovel({ imovelId }: { imovelId: string }) {
           </div>
 
           <div>
-            <WidgetReserva imovel={imovel} />
+            <WidgetReserva
+              imovel={imovel}
+              checkInInicial={buscaInicial?.checkIn}
+              checkOutInicial={buscaInicial?.checkOut}
+              hospedesIniciais={buscaInicial?.guests}
+            />
           </div>
         </div>
       </main>
