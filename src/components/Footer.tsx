@@ -22,7 +22,7 @@ export default function Footer() {
           <h2 className="text-sm font-bold uppercase tracking-wide text-slate-300">Informações</h2>
           <ul className="mt-3 space-y-2 text-sm">
             <li><Link className="text-slate-200 hover:text-white hover:underline" href="/institucional/termos">Termos de Uso</Link></li>
-            <li><Link className="text-slate-200 hover:text-white hover:underline" href="/institucional/privacidade">Política de Privacidade</Link></li>
+            <li><Link className="text-slate-200 hover:text-white hover:underline" href="/institucional/privacidade">Política de Privacidade (LGPD)</Link></li>
             <li><Link className="text-slate-200 hover:text-white hover:underline" href="/institucional/cancelamento">Política de Cancelamento</Link></li>
             <li>
               <a
@@ -45,14 +45,14 @@ export default function Footer() {
                 <path d="M12 3 19 6v5c0 4.7-3 8-7 10-4-2-7-5.3-7-10V6l7-3Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
                 <path d="m9 12 2 2 4-4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-              Reserva Segura
+              Reserva Direta e Segura
             </div>
             <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-100">
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-5 w-5 text-orange-300">
-                <path d="M20 11.5c0 4.1-3.6 7.5-8 7.5-1.2 0-2.4-.2-3.4-.7L4 20l1.2-3.7A7.1 7.1 0 0 1 4 12c0-4.1 3.6-7.5 8-7.5s8 2.9 8 7Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-                <path d="M8 12h.01M12 12h.01M16 12h.01" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+                <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.8" />
+                <path d="m7.5 12.5 3 3 6-7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-              Atendimento Humanizado
+              Sem Taxas Escondidas
             </div>
           </div>
         </div>

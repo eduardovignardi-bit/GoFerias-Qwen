@@ -139,38 +139,77 @@ export default function Vitrine() {
       });
 
       if (checkIn && checkOut && encontrados.length > 0) {
-        const ids = encontrados.map((imovel) => imovel.id);
-        const [reservas, bloqueios] = await Promise.all([
-          supabase
-            .from('bookings')
-            .select('property_id, check_in, check_out, status')
-            .in('property_id', ids)
-            .lt('check_in', checkOut)
-            .gt('check_out', checkIn),
-          supabase
-            .from('blocked_dates')
-            .select('property_id, start_date, end_date')
-            .in('property_id', ids)
-            .lt('start_date', checkOut)
-            .gt('end_date', checkIn),
+        const idsEncontrados = new Set(encontrados.map((imovel) => imovel.id));
+        const lotesDeIds: string[][] = [];
+        const ids = [...idsEncontrados];
+        for (let indice = 0; indice < ids.length; indice += 100) {
+          lotesDeIds.push(ids.slice(indice, indice + 100));
+        }
+        const consultarReservas = async () => {
+          const resultados = await Promise.all(lotesDeIds.map(async (lote) => {
+            const { data, error } = await supabase
+              .from('bookings')
+              .select('property_id, check_in, check_out, status')
+              .in('property_id', lote)
+              .lt('check_in', checkOut)
+              .gt('check_out', checkIn);
+            if (error) throw error;
+            return data || [];
+          }));
+          return resultados.flat();
+        };
+        const consultarBloqueios = async () => {
+          const resultados = await Promise.all(lotesDeIds.map(async (lote) => {
+            const { data, error } = await supabase
+              .from('blocked_dates')
+              .select('property_id, start_date, end_date')
+              .in('property_id', lote)
+              .lt('start_date', checkOut)
+              .gt('end_date', checkIn);
+            if (error) throw error;
+            return data || [];
+          }));
+          return resultados.flat();
+        };
+        const [resultadoReservas, resultadoBloqueios] = await Promise.allSettled([
+          consultarReservas(),
+          consultarBloqueios(),
         ]);
-        if (reservas.error) throw reservas.error;
-        if (bloqueios.error) throw bloqueios.error;
+        const erroReservas = resultadoReservas.status === 'rejected' ? resultadoReservas.reason : null;
+        const erroBloqueios = resultadoBloqueios.status === 'rejected' ? resultadoBloqueios.reason : null;
 
+        if (erroReservas || erroBloqueios) {
+          console.warn('Não foi possível validar todas as datas da busca.', {
+            erroReservas,
+            erroBloqueios,
+          });
+          setResultados(encontrados);
+          setMensagem('Não foi possível confirmar a disponibilidade para essas datas. Exibimos os imóveis compatíveis com destino e hóspedes; confirme as datas na página do imóvel.');
+          return;
+        }
+
+        const reservas = resultadoReservas.status === 'fulfilled'
+          ? resultadoReservas.value
+          : [];
+        const bloqueios = resultadoBloqueios.status === 'fulfilled'
+          ? resultadoBloqueios.value
+          : [];
         const ocupados = new Set(
-          (reservas.data || [])
-            .filter((reserva) => !['cancelled', 'canceled', 'rejected'].includes(reserva.status || ''))
+          reservas
+            .filter((reserva) =>
+              idsEncontrados.has(reserva.property_id) &&
+              !['cancelled', 'canceled', 'rejected'].includes((reserva.status || '').toLowerCase())
+            )
             .map((reserva) => reserva.property_id)
         );
-        for (const bloqueio of bloqueios.data || []) ocupados.add(bloqueio.property_id);
+        for (const bloqueio of bloqueios) {
+          if (idsEncontrados.has(bloqueio.property_id)) ocupados.add(bloqueio.property_id);
+        }
         encontrados = encontrados.filter((imovel) => !ocupados.has(imovel.id));
       }
 
       setResultados(encontrados);
       if (encontrados.length === 0) setMensagem('Não encontramos imóveis para esses critérios. Ajuste a busca e tente novamente.');
-    } catch (erroBusca) {
-      console.error('Erro ao buscar disponibilidade dos imóveis:', erroBusca);
-      setErro('Não foi possível concluir a busca. Tente novamente.');
     } finally {
       setBuscando(false);
     }
@@ -393,13 +432,6 @@ export default function Vitrine() {
           </div>
         )}
       </section>
-
-      <footer className="border-t border-gray-100 bg-[#f8fafb] py-8">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 text-sm text-gray-500 sm:flex-row sm:px-6">
-          <LogoGoFerias />
-          <p>Encontre seu próximo lugar para chamar de férias.</p>
-        </div>
-      </footer>
 
       <ModalAutenticacao
         aberto={modalAutenticacaoAberto}
