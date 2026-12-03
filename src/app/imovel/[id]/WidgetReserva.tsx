@@ -75,22 +75,8 @@ export default function WidgetReserva({
           .filter((r) => r.status !== 'cancelled' && r.status !== 'canceled' && r.status !== 'rejected')
           .map((r) => ({ check_in: r.check_in, check_out: r.check_out }));
 
-        const bloqueiosExtras: PeriodoOcupado[] = [];
-        const { data: bloqueiosData } = await supabase
-          .from('blocked_dates')
-          .select('start_date, end_date')
-          .eq('property_id', imovel.id);
-
-        if (Array.isArray(bloqueiosData)) {
-          for (const b of bloqueiosData) {
-            if (b.start_date && b.end_date) {
-              bloqueiosExtras.push({ check_in: b.start_date, check_out: b.end_date });
-            }
-          }
-        }
-
         if (!ativo) return;
-        setPeriodosOcupados([...ativas, ...bloqueiosExtras]);
+        setPeriodosOcupados(ativas);
         setErroDisponibilidade('');
         setMensagem('');
       } catch (error) {
@@ -192,6 +178,12 @@ export default function WidgetReserva({
     setReservando(true);
     setMensagem('');
     try {
+      const { data: { session }, error: erroSessao } = await supabase.auth.getSession();
+      if (erroSessao) throw erroSessao;
+      if (!session?.user) {
+        setModalAutenticacaoAberto(true);
+        return;
+      }
       const { data: { user }, error: erroAutenticacao } = await supabase.auth.getUser();
       if (erroAutenticacao) throw erroAutenticacao;
       if (!user) {

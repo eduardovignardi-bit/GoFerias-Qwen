@@ -87,13 +87,13 @@ export default function Vitrine() {
   useEffect(() => {
     let ativo = true;
     const atualizarUsuario = async () => {
-      const { data, error } = await supabase.auth.getUser();
+      const { data, error } = await supabase.auth.getSession();
       if (!ativo) return;
       if (error) {
         console.error('Erro ao verificar autenticação:', error);
         return;
       }
-      setUsuarioAutenticado(Boolean(data.user));
+      setUsuarioAutenticado(Boolean(data.session?.user));
     };
 
     void atualizarUsuario();
@@ -158,30 +158,12 @@ export default function Vitrine() {
           }));
           return resultados.flat();
         };
-        const consultarBloqueios = async () => {
-          const resultados = await Promise.all(lotesDeIds.map(async (lote) => {
-            const { data, error } = await supabase
-              .from('blocked_dates')
-              .select('property_id, start_date, end_date')
-              .in('property_id', lote)
-              .lt('start_date', checkOut)
-              .gt('end_date', checkIn);
-            if (error) throw error;
-            return data || [];
-          }));
-          return resultados.flat();
-        };
-        const [resultadoReservas, resultadoBloqueios] = await Promise.allSettled([
-          consultarReservas(),
-          consultarBloqueios(),
-        ]);
+        const [resultadoReservas] = await Promise.allSettled([consultarReservas()]);
         const erroReservas = resultadoReservas.status === 'rejected' ? resultadoReservas.reason : null;
-        const erroBloqueios = resultadoBloqueios.status === 'rejected' ? resultadoBloqueios.reason : null;
 
-        if (erroReservas || erroBloqueios) {
+        if (erroReservas) {
           console.warn('Não foi possível validar todas as datas da busca.', {
             erroReservas,
-            erroBloqueios,
           });
           setResultados(encontrados);
           setMensagem('Não foi possível confirmar a disponibilidade para essas datas. Exibimos os imóveis compatíveis com destino e hóspedes; confirme as datas na página do imóvel.');
@@ -191,9 +173,6 @@ export default function Vitrine() {
         const reservas = resultadoReservas.status === 'fulfilled'
           ? resultadoReservas.value
           : [];
-        const bloqueios = resultadoBloqueios.status === 'fulfilled'
-          ? resultadoBloqueios.value
-          : [];
         const ocupados = new Set(
           reservas
             .filter((reserva) =>
@@ -202,9 +181,6 @@ export default function Vitrine() {
             )
             .map((reserva) => reserva.property_id)
         );
-        for (const bloqueio of bloqueios) {
-          if (idsEncontrados.has(bloqueio.property_id)) ocupados.add(bloqueio.property_id);
-        }
         encontrados = encontrados.filter((imovel) => !ocupados.has(imovel.id));
       }
 
@@ -216,14 +192,14 @@ export default function Vitrine() {
   };
 
   const abrirAutenticacao = async (intencao: Exclude<IntencaoAutenticacao, null>) => {
-    const { data, error } = await supabase.auth.getUser();
+    const { data, error } = await supabase.auth.getSession();
     if (error) {
       console.error('Erro ao verificar autenticação:', error);
       setErro('Não foi possível verificar sua sessão. Tente novamente.');
       return;
     }
 
-    if (data.user) {
+    if (data.session?.user) {
       setUsuarioAutenticado(true);
       if (intencao.tipo === 'reservar') {
         router.push(urlDoImovel(intencao.imovelId, checkIn, checkOut, hospedes));
