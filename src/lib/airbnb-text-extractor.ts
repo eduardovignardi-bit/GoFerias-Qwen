@@ -42,7 +42,17 @@ const ESTADOS_BR = [
 ] as const;
 
 const CIDADES_CONHECIDAS = [
+  'Santo Amaro da Imperatriz',
+  'Governador Celso Ramos',
+  'Balneário Camboriú',
   'Florianópolis',
+  'Imbituba',
+  'Bombinhas',
+  'Biguaçu',
+  'Itapema',
+  'Palhoça',
+  'Garopaba',
+  'São José',
   'São Paulo',
   'Rio de Janeiro',
   'Curitiba',
@@ -52,10 +62,23 @@ const CIDADES_CONHECIDAS = [
   'Recife',
   'Fortaleza',
   'Brasília',
-  'Balneário Camboriú',
   'Gramado',
   'Foz do Iguaçu',
 ];
+
+const CIDADES_SC = new Set([
+  'Santo Amaro da Imperatriz',
+  'Governador Celso Ramos',
+  'Balneário Camboriú',
+  'Florianópolis',
+  'Imbituba',
+  'Bombinhas',
+  'Biguaçu',
+  'Itapema',
+  'Palhoça',
+  'Garopaba',
+  'São José',
+]);
 
 function normalizarTexto(valor: string): string {
   return valor.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -84,40 +107,57 @@ function linhaDeDados(linha: string): boolean {
 
 function formatarPreco(valor: string | undefined): string {
   if (!valor) return '';
-  const numero = Number(valor.replace(/\./g, '').replace(',', '.'));
+  const normalizado = valor.includes(',')
+    ? valor.replace(/\./g, '').replace(',', '.')
+    : /\.\d{1,2}$/.test(valor)
+      ? valor
+      : valor.replace(/\./g, '');
+  const numero = Number(normalizado);
   return Number.isFinite(numero) ? String(numero) : '';
 }
 
 function extrairLocalizacao(linhas: string[]) {
   const linha = linhas.find((item) => {
     const normalizada = normalizarTexto(item);
-    const temSeparadorLocalizacao = /[,·|]/.test(item);
+    const temSeparadorLocalizacao = /[,·|\/–—]/.test(item);
+    const partesNormalizadas = item
+      .split(/[,·|\/–—]/)
+      .map((parte) => normalizarTexto(parte.trim()));
+    const cidadeComEm = CIDADES_CONHECIDAS.some((cidade) =>
+      normalizada.includes(`em ${normalizarTexto(cidade)}`)
+    );
+    const contemEstado = ESTADOS_BR.some(([nome]) =>
+      partesNormalizadas.includes(normalizarTexto(nome))
+    );
     return (
       /(?:,|·|\|)\s*(brasil|brazil)\s*$/i.test(item) ||
       normalizada === 'brasil' ||
-      ESTADOS_BR.some(([nome]) =>
-        temSeparadorLocalizacao
-          ? normalizada.includes(normalizarTexto(nome))
-          : normalizada === normalizarTexto(nome)
-      ) ||
+      contemEstado ||
+      ESTADOS_BR.some(([, sigla]) => normalizada === sigla.toLowerCase()) ||
       CIDADES_CONHECIDAS.some((cidade) =>
         temSeparadorLocalizacao
           ? normalizada.includes(normalizarTexto(cidade))
-          : normalizada === normalizarTexto(cidade)
-      )
+          : normalizada === normalizarTexto(cidade) || cidadeComEm
+      ) ||
+      cidadeComEm
     );
   }) || '';
 
   if (!linha) return { city: '', state: '', neighborhood: '', sourceLine: '' };
 
-  const partes = linha.split(/[,·|]/).map((parte) => parte.trim()).filter(Boolean);
+  const partes = linha.split(/[,·|\/–—]/).map((parte) => parte.trim()).filter(Boolean);
   const normalizada = normalizarTexto(linha);
-  const estadoNome = ESTADOS_BR.find(([nome]) => normalizada.includes(normalizarTexto(nome)));
+  const partesNormalizadas = partes.map(normalizarTexto);
+  const estadoNome = ESTADOS_BR.find(([nome]) =>
+    partesNormalizadas.includes(normalizarTexto(nome))
+  );
   const estadoSigla = partes.find((parte) =>
     ESTADOS_BR.some(([, sigla]) => parte.toUpperCase() === sigla)
   );
-  const state = estadoNome?.[1] || estadoSigla?.toUpperCase() || '';
-  const cidadeConhecida = CIDADES_CONHECIDAS.find((cidade) =>
+  const cidadeComEm = CIDADES_CONHECIDAS.find((cidade) =>
+    normalizada.includes(`em ${normalizarTexto(cidade)}`)
+  );
+  const cidadeConhecida = cidadeComEm || CIDADES_CONHECIDAS.find((cidade) =>
     normalizada.includes(normalizarTexto(cidade))
   );
   const segmentoCidade = cidadeConhecida
@@ -131,13 +171,22 @@ function extrairLocalizacao(linhas: string[]) {
     )
   );
   const neighborhoodExplicito = /(?:bairro|neighborhood)\s*[:\-]?\s*([^,|·]+)/i.exec(linha)?.[1]?.trim() || '';
-  const city = segmentoCidade || partesRestantes[partesRestantes.length - 1] || '';
+  const city = cidadeComEm || segmentoCidade || partesRestantes[partesRestantes.length - 1] || '';
   const indiceCidade = partesRestantes.indexOf(city);
   const neighborhood =
     neighborhoodExplicito ||
     (indiceCidade > 0 ? partesRestantes[indiceCidade - 1] : '');
+  const state =
+    estadoNome?.[1] ||
+    estadoSigla?.toUpperCase() ||
+    (cidadeConhecida && CIDADES_SC.has(cidadeConhecida) ? 'SC' : '');
+  const sourceLine = /[,·|\/–—]/.test(linha) || normalizada === 'brasil' ||
+      ESTADOS_BR.some(([nome]) => normalizada === normalizarTexto(nome)) ||
+      CIDADES_CONHECIDAS.some((cidade) => normalizada === normalizarTexto(cidade))
+    ? linha
+    : '';
 
-  return { city, state, neighborhood, sourceLine: linha };
+  return { city, state, neighborhood, sourceLine };
 }
 
 export function extrairDadosAirbnbDoTexto(texto: string): DadosAirbnbTexto {
@@ -157,8 +206,7 @@ export function extrairDadosAirbnbDoTexto(texto: string): DadosAirbnbTexto {
     ) || '';
   const textoCompleto = linhas.join('\n');
   const precoPorNoite =
-    /R\$\s*([\d.]+(?:,\d{1,2})?)\s*(?:por noite|\/\s*noite)/i.exec(textoCompleto)?.[1] ||
-    /R\$\s*([\d.]+(?:,\d{1,2})?)/i.exec(textoCompleto)?.[1];
+    /R\$\s*([\d.,]+)\s*(?:por\s+noite|noite|\/\s*noite)\b/i.exec(textoCompleto)?.[1];
 
   const indiceDescricao = linhas.findIndex((linha) =>
     /^(sobre este espaço|sobre o espaço|o espaço|about this space)\s*:?$/i.test(linha)
