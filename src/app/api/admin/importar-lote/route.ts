@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'seu-email-admin@goferias.com.br';
+const ADMIN_EMAIL =
+  (process.env.ADMIN_EMAIL || process.env.NEXT_PUBLIC_ADMIN_EMAIL || '').trim().toLowerCase() ||
+  'eduardovignardi@gmail.com';
 
 function extrairMetaTag(html: string, propriedade: string): string {
   const regexProp = new RegExp(
@@ -44,7 +46,7 @@ export async function POST(request: Request) {
     );
 
     const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user || user.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+    if (authError || !user || user.email?.toLowerCase().trim() !== ADMIN_EMAIL) {
       return NextResponse.json({ error: 'Acesso restrito ao administrador.' }, { status: 403 });
     }
 

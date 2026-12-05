@@ -9,6 +9,7 @@ import {
   PLATFORM_COMMISSION_RATE,
   quantidadeImoveisAdicionaisCobrados,
 } from '@/lib/billing';
+import { extrairDadosAirbnbDoTexto } from '@/lib/airbnb-text-extractor';
 import ModalEditarImovel from './ModalEditarImovel';
 import ModalCalendarioProprietario from './ModalCalendarioProprietario';
 import BotaoAtivarImovel from './BotaoAtivarImovel';
@@ -209,6 +210,10 @@ export default function AreaAnfitriao() {
   const [respondendoId, setRespondendoId] = useState<string | null>(null);
   const [dataReferencia, setDataReferencia] = useState<number | null>(null);
   const [montado, setMontado] = useState(false);
+  const dadosManuaisDetectados = useMemo(
+    () => extrairDadosAirbnbDoTexto(textoManual),
+    [textoManual]
+  );
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
@@ -861,6 +866,14 @@ export default function AreaAnfitriao() {
             >
               Mudar para viajante
             </Link>
+            {emailAnfitriao.toLowerCase().trim() === 'eduardovignardi@gmail.com' && (
+              <Link
+                href="/admin/importar"
+                className="rounded-full bg-[#E87722]/10 px-3 py-2 text-xs font-semibold text-[#b34e0d] transition hover:bg-[#E87722]/20 sm:px-4 sm:text-sm"
+              >
+                Painel Admin
+              </Link>
+            )}
             <button
               type="button"
               onClick={async () => {
@@ -1157,9 +1170,17 @@ export default function AreaAnfitriao() {
                           rows={4}
                           value={textoManual}
                           onChange={(event) => setTextoManual(event.target.value)}
-                          placeholder="Cole aqui o texto e as informações do anúncio..."
+                          placeholder="Copie o anúncio no Airbnb (Ctrl+A, Ctrl+C) e cole aqui..."
                           className="w-full rounded-xl border border-slate-300 bg-white p-3 text-sm outline-none transition placeholder:text-slate-400 focus:border-[#155E75] focus:ring-2 focus:ring-[#155E75]/10"
                         />
+                        {textoManual.trim() && (dadosManuaisDetectados.title || dadosManuaisDetectados.pricePerNight) && (
+                          <span className="mt-2 block text-xs text-slate-500">
+                            Reconhecido localmente
+                            {dadosManuaisDetectados.title ? `: ${dadosManuaisDetectados.title}` : ''}
+                            {dadosManuaisDetectados.pricePerNight ? ` · R$ ${dadosManuaisDetectados.pricePerNight} por noite` : ''}
+                            {dadosManuaisDetectados.guests ? ` · ${dadosManuaisDetectados.guests} hóspedes` : ''}.
+                          </span>
+                        )}
                       </label>
                     )}
                   </div>

@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createAuthenticatedSupabaseClient } from '@/lib/supabase';
 
-const EMAIL_ADMIN = (process.env.ADMIN_EMAIL || 'seu-email-admin@goferias.com.br').toLowerCase();
+const EMAIL_ADMIN =
+  (process.env.ADMIN_EMAIL || process.env.NEXT_PUBLIC_ADMIN_EMAIL || '').trim().toLowerCase() ||
+  'eduardovignardi@gmail.com';
 const HOSTS_AIRBNB = new Set(['airbnb.com.br', 'www.airbnb.com.br', 'airbnb.com', 'www.airbnb.com']);
 const TAMANHO_MAXIMO_HTML = 2 * 1024 * 1024;
 const USER_AGENT_IMPORTADOR = 'Mozilla/5.0';
@@ -234,7 +236,7 @@ async function autenticarAdmin(request: Request) {
   if (error || !user) {
     return { erro: NextResponse.json({ error: 'Sua sessão expirou. Entre novamente.' }, { status: 401 }) };
   }
-  if (user.email?.toLowerCase() !== EMAIL_ADMIN) {
+  if (user.email?.toLowerCase().trim() !== EMAIL_ADMIN) {
     return { erro: NextResponse.json({ error: 'A importação está disponível apenas para administradores.' }, { status: 403 }) };
   }
 
@@ -267,6 +269,19 @@ function validarImagem(valor: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+function validarImagens(valor: unknown, imagemPrincipal: string): string[] | null {
+  if (valor !== undefined && !Array.isArray(valor)) return null;
+  const valores = valor === undefined ? [] : valor;
+  if (valores.length > 10) return null;
+
+  const imagens = valores.map(validarImagem);
+  if (imagens.some((imagem) => imagem === null)) return null;
+
+  return Array.from(
+    new Set([imagemPrincipal, ...imagens].filter((imagem): imagem is string => Boolean(imagem)))
+  ).slice(0, 8);
 }
 
 export async function POST(request: Request) {
@@ -358,6 +373,7 @@ export async function POST(request: Request) {
       ? ''
       : textoValidado(body.neighborhood, 100);
     const image = validarImagem(body.image);
+    const images = image === null ? null : validarImagens(body.images, image);
     const pricePerNight = numeroValido(body.pricePerNight, 0.01, 1_000_000);
     const cleaningFee = numeroValido(body.cleaningFee, 0, 1_000_000);
     const guests = numeroValido(body.guests, 1, 50);
@@ -372,6 +388,7 @@ export async function POST(request: Request) {
       state === null ||
       neighborhood === null ||
       image === null ||
+      images === null ||
       pricePerNight === null ||
       cleaningFee === null ||
       guests === null ||
@@ -403,7 +420,7 @@ export async function POST(request: Request) {
         beds,
         bathrooms,
         image_url: image,
-        images: image ? [image] : [],
+        images,
         is_active: false,
       })
       .select('id, title')

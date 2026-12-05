@@ -1,10 +1,23 @@
 import { NextResponse } from 'next/server';
 import { qwenClient } from '@/lib/openai';
 import { createAuthenticatedSupabaseClient } from '@/lib/supabase';
+import { extrairDadosAirbnbDoTexto } from '@/lib/airbnb-text-extractor';
 
 const HOSTS_AIRBNB = new Set(['airbnb.com.br', 'www.airbnb.com.br', 'airbnb.com', 'www.airbnb.com']);
 
-type DadosImovel = { titulo?: string; descricao?: string; localizacao?: string; preco_noite?: number };
+type DadosImovel = {
+  titulo?: string;
+  descricao?: string;
+  localizacao?: string;
+  preco_noite?: number;
+  cidade?: string;
+  estado?: string;
+  bairro?: string;
+  hospedes?: number;
+  quartos?: number;
+  camas?: number;
+  banheiros?: number;
+};
 
 function isRegistro(valor: unknown): valor is Record<string, unknown> {
   return typeof valor === 'object' && valor !== null && !Array.isArray(valor);
@@ -52,6 +65,13 @@ function lerDadosImovel(valor: unknown): DadosImovel | null {
     ...(typeof descricao === 'string' ? { descricao } : {}),
     ...(typeof localizacao === 'string' ? { localizacao } : {}),
     ...(typeof precoNoite === 'number' && Number.isFinite(precoNoite) ? { preco_noite: precoNoite } : {}),
+    ...(typeof valor.cidade === 'string' ? { cidade: valor.cidade } : {}),
+    ...(typeof valor.estado === 'string' ? { estado: valor.estado } : {}),
+    ...(typeof valor.bairro === 'string' ? { bairro: valor.bairro } : {}),
+    ...(typeof valor.hospedes === 'number' && Number.isFinite(valor.hospedes) ? { hospedes: valor.hospedes } : {}),
+    ...(typeof valor.quartos === 'number' && Number.isFinite(valor.quartos) ? { quartos: valor.quartos } : {}),
+    ...(typeof valor.camas === 'number' && Number.isFinite(valor.camas) ? { camas: valor.camas } : {}),
+    ...(typeof valor.banheiros === 'number' && Number.isFinite(valor.banheiros) ? { banheiros: valor.banheiros } : {}),
   };
   return Object.keys(dados).length > 0 ? dados : null;
 }
@@ -149,11 +169,22 @@ export async function POST(request: Request) {
 
     let dadosImovel: DadosImovel;
     if (textoManual) {
+      const dadosExtraidos = extrairDadosAirbnbDoTexto(textoManual);
+      const precoExtraido = Number(dadosExtraidos.pricePerNight);
       dadosImovel = {
-        titulo: tituloOriginal || 'Imóvel Importado',
-        descricao: textoManual,
-        localizacao: 'Brasil',
-        preco_noite: 350,
+        titulo: dadosExtraidos.title || tituloOriginal || 'Imóvel Importado',
+        descricao: dadosExtraidos.description || textoManual,
+        localizacao: [dadosExtraidos.neighborhood, dadosExtraidos.city, dadosExtraidos.state]
+          .filter(Boolean)
+          .join(', ') || 'Brasil',
+        preco_noite: Number.isFinite(precoExtraido) && precoExtraido > 0 ? precoExtraido : 350,
+        ...(dadosExtraidos.city ? { cidade: dadosExtraidos.city } : {}),
+        ...(dadosExtraidos.state ? { estado: dadosExtraidos.state } : {}),
+        ...(dadosExtraidos.neighborhood ? { bairro: dadosExtraidos.neighborhood } : {}),
+        ...(dadosExtraidos.guests ? { hospedes: Number(dadosExtraidos.guests) } : {}),
+        ...(dadosExtraidos.bedrooms ? { quartos: Number(dadosExtraidos.bedrooms) } : {}),
+        ...(dadosExtraidos.beds ? { camas: Number(dadosExtraidos.beds) } : {}),
+        ...(dadosExtraidos.bathrooms ? { banheiros: Number(dadosExtraidos.bathrooms) } : {}),
       };
     } else {
       try {
@@ -195,6 +226,13 @@ export async function POST(request: Request) {
           description: dadosImovel.descricao || descricaoOriginal || textoManual || 'Descrição importada.',
           location: dadosImovel.localizacao || 'Brasil',
           price_per_night: dadosImovel.preco_noite || 350,
+          city: dadosImovel.cidade,
+          state: dadosImovel.estado,
+          neighborhood: dadosImovel.bairro,
+          guests: dadosImovel.hospedes,
+          bedrooms: dadosImovel.quartos,
+          beds: dadosImovel.camas,
+          bathrooms: dadosImovel.banheiros,
           airbnb_url: url,
           image_url: fotoCapa,
           is_paid_slot: !vagaGratuitaDisponivel,

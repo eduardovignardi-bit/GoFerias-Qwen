@@ -1,8 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { extrairDadosAirbnbDoTexto } from '@/lib/airbnb-text-extractor';
 
 type ResultadoItem = {
   identificador: string;
@@ -24,6 +27,7 @@ type CamposImportacaoAirbnb = {
   bedrooms: string;
   beds: string;
   bathrooms: string;
+  images: string[];
 };
 
 type RespostaImportacaoAirbnb = {
@@ -31,6 +35,7 @@ type RespostaImportacaoAirbnb = {
   title?: string;
   description?: string;
   image?: string;
+  images?: string[];
   city?: string;
   state?: string;
   neighborhood?: string;
@@ -51,7 +56,39 @@ const CAMPOS_AIRBNB_VAZIOS: CamposImportacaoAirbnb = {
   bedrooms: '',
   beds: '',
   bathrooms: '',
+  images: [],
 };
+
+const BOOKMARKLET_HREF =
+  `javascript:(function(){var fotos=Array.from(document.querySelectorAll('img')).map(function(i){return i.src}).filter(function(s){return s.includes('muscache.com/im/pictures')&&!s.includes('User')});fotos=Array.from(new Set(fotos)).slice(0,10);var dados={titulo:document.querySelector('h1')?.innerText||document.title,descricao:document.querySelector('meta[name="description"]')?.content||'',fotos:fotos,url:window.location.href.split('?')[0]};window.location.href='https://www.goferias.com.br/admin/importar?dados='+encodeURIComponent(JSON.stringify(dados))})()`;
+
+function normalizarUrlAirbnb(valor: string): string | null {
+  try {
+    const url = new URL(valor);
+    if (
+      url.protocol !== 'https:' ||
+      !['airbnb.com.br', 'www.airbnb.com.br', 'airbnb.com', 'www.airbnb.com'].includes(url.hostname.toLowerCase())
+    ) {
+      return null;
+    }
+
+    const id = /^\/rooms\/(\d+)(?:\/|$)/.exec(url.pathname)?.[1];
+    return id ? `https://www.airbnb.com.br/rooms/${id}` : null;
+  } catch {
+    return null;
+  }
+}
+
+function normalizarImagemAirbnb(valor: string): string | null {
+  try {
+    const url = new URL(valor);
+    return url.protocol === 'https:' && url.hostname.toLowerCase().endsWith('.muscache.com')
+      ? url.toString()
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 async function solicitarApiAirbnb(payload: Record<string, unknown>): Promise<RespostaImportacaoAirbnb> {
   const { data: { session }, error: erroSessao } = await supabase.auth.getSession();
@@ -74,7 +111,11 @@ async function solicitarApiAirbnb(payload: Record<string, unknown>): Promise<Res
   return dados;
 }
 
-export default function PaginaAdminImportar() {
+function ConteudoPaginaAdminImportar() {
+  const searchParams = useSearchParams();
+  const dadosParam = searchParams.get('dados');
+  const [emailLogado, setEmailLogado] = useState<string | null>(null);
+  const [sessaoVerificada, setSessaoVerificada] = useState(false);
   const [aba, setAba] = useState<'links' | 'csv'>('links');
   const [linksTexto, setLinksTexto] = useState('');
   const [cidade, setCidade] = useState('Florianópolis');
@@ -89,15 +130,160 @@ export default function PaginaAdminImportar() {
   const [emailDestino, setEmailDestino] = useState('');
   const [transferindo, setTransferindo] = useState(false);
   const [urlAirbnbIndividual, setUrlAirbnbIndividual] = useState('');
+  const [textoAirbnbColado, setTextoAirbnbColado] = useState('');
   const [camposAirbnb, setCamposAirbnb] = useState<CamposImportacaoAirbnb>(CAMPOS_AIRBNB_VAZIOS);
   const [autorizacaoAirbnb, setAutorizacaoAirbnb] = useState(false);
   const [buscandoAirbnb, setBuscandoAirbnb] = useState(false);
   const [salvandoAirbnb, setSalvandoAirbnb] = useState(false);
   const [erroAirbnb, setErroAirbnb] = useState('');
   const [mensagemAirbnb, setMensagemAirbnb] = useState('');
+  const bookmarkletRef = useRef<HTMLAnchorElement>(null);
+  const ehAdmin = emailLogado?.toLowerCase().trim() === 'eduardovignardi@gmail.com';
+
+  useEffect(() => {
+    let ativo = true;
+    const atualizarEmail = (email: string | undefined) => {
+      setEmailLogado(email?.toLowerCase().trim() || null);
+      setSessaoVerificada(true);
+    };
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_evento, sessao) => {
+      if (ativo) atualizarEmail(sessao?.user.email);
+    });
+
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (!ativo) return;
+      if (error) {
+        console.error('Erro ao verificar a sessão administrativa:', error);
+        atualizarEmail(undefined);
+        return;
+      }
+      atualizarEmail(data.session?.user.email);
+    }).catch((error: unknown) => {
+      if (!ativo) return;
+      console.error('Erro ao verificar a sessão administrativa:', error);
+      atualizarEmail(undefined);
+    });
+
+    return () => {
+      ativo = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    bookmarkletRef.current?.setAttribute('href', BOOKMARKLET_HREF);
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (!dadosParam) return;
+
+      try {
+        const dados: unknown = JSON.parse(dadosParam);
+        if (typeof dados !== 'object' || dados === null || Array.isArray(dados)) {
+          throw new Error('Os dados do atalho estão em formato inválido.');
+        }
+
+        const registro = dados as Record<string, unknown>;
+        const fotosRecebidas = Array.isArray(registro.fotos)
+          ? registro.fotos
+          : Array.isArray(registro.images)
+            ? registro.images
+            : [];
+        const fotos = Array.from(new Set(fotosRecebidas
+              .filter((imagem): imagem is string => typeof imagem === 'string')
+              .map(normalizarImagemAirbnb)
+              .filter((imagem): imagem is string => imagem !== null))).slice(0, 10);
+        const imagemPrincipal = fotos[0] || '';
+        const url = typeof registro.url === 'string' ? normalizarUrlAirbnb(registro.url) : null;
+        const titulo =
+          typeof registro.titulo === 'string'
+            ? registro.titulo
+            : typeof registro.title === 'string'
+              ? registro.title
+              : '';
+        const descricao =
+          typeof registro.descricao === 'string'
+            ? registro.descricao
+            : typeof registro.description === 'string'
+              ? registro.description
+              : '';
+        const extraidos = extrairDadosAirbnbDoTexto(`${titulo}\n${descricao}`);
+
+        setCamposAirbnb((atuais) => ({
+          ...atuais,
+          title: (titulo || extraidos.title).slice(0, 120) || atuais.title,
+          description: (descricao || extraidos.description).slice(0, 5000) || atuais.description,
+          image: imagemPrincipal || atuais.image,
+          images: fotos.length > 0 ? fotos : atuais.images,
+          guests: extraidos.guests || atuais.guests,
+          bedrooms: extraidos.bedrooms || atuais.bedrooms,
+          beds: extraidos.beds || atuais.beds,
+          bathrooms: extraidos.bathrooms || atuais.bathrooms,
+          pricePerNight: extraidos.pricePerNight || atuais.pricePerNight,
+          city: extraidos.city || atuais.city,
+          state: extraidos.state || atuais.state,
+          neighborhood: extraidos.neighborhood || atuais.neighborhood,
+        }));
+        if (url) setUrlAirbnbIndividual(url);
+        setMensagemAirbnb('Dados e fotos recebidos do atalho. Revise e complete os campos antes de salvar.');
+      } catch (erro) {
+        console.error('Não foi possível ler os dados do atalho Airbnb:', erro);
+        setErroAirbnb('Os dados recebidos pelo atalho estão inválidos. Tente capturá-los novamente.');
+      } finally {
+        const urlLimpa = new URL(window.location.href);
+        urlLimpa.searchParams.delete('dados');
+        window.history.replaceState(null, '', `${urlLimpa.pathname}${urlLimpa.search}${urlLimpa.hash}`);
+      }
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, [dadosParam]);
 
   const atualizarCampoAirbnb = (campo: keyof CamposImportacaoAirbnb, valor: string) => {
-    setCamposAirbnb((atuais) => ({ ...atuais, [campo]: valor }));
+    setCamposAirbnb((atuais) => ({
+      ...atuais,
+      [campo]: valor,
+      ...(campo === 'image'
+        ? { images: valor ? Array.from(new Set([valor, ...atuais.images.filter((imagem) => imagem !== atuais.image)])) : [] }
+        : {}),
+    }));
+  };
+
+  const preencherComTextoColado = () => {
+    const extraidos = extrairDadosAirbnbDoTexto(textoAirbnbColado);
+    const encontrouDados = Object.values(extraidos).some(Boolean);
+    if (!encontrouDados) {
+      setErroAirbnb('Não encontrei dados reconhecíveis no texto. Confira se copiou o conteúdo do anúncio.');
+      return;
+    }
+
+    setCamposAirbnb((atuais) => ({
+      ...atuais,
+      title: extraidos.title || atuais.title,
+      description: extraidos.description || atuais.description,
+      guests: extraidos.guests || atuais.guests,
+      bedrooms: extraidos.bedrooms || atuais.bedrooms,
+      beds: extraidos.beds || atuais.beds,
+      bathrooms: extraidos.bathrooms || atuais.bathrooms,
+      pricePerNight: extraidos.pricePerNight || atuais.pricePerNight,
+      city: extraidos.city || atuais.city,
+      state: extraidos.state || atuais.state,
+      neighborhood: extraidos.neighborhood || atuais.neighborhood,
+    }));
+    setErroAirbnb('');
+    setMensagemAirbnb('Dados reconhecidos localmente. Revise os campos e complete os que não foram identificados.');
+  };
+
+  const copiarBookmarklet = async () => {
+    try {
+      await navigator.clipboard.writeText(BOOKMARKLET_HREF);
+      setMensagemAirbnb('Código do atalho copiado. Crie um favorito no Chrome e cole o código no campo URL.');
+      setErroAirbnb('');
+    } catch (erro) {
+      console.error('Não foi possível copiar o código do atalho:', erro);
+      setErroAirbnb('Não foi possível copiar automaticamente. Selecione e copie o código exibido abaixo.');
+    }
   };
 
   const puxarDadosAirbnb = async (evento: React.FormEvent<HTMLFormElement>) => {
@@ -107,12 +293,16 @@ export default function PaginaAdminImportar() {
     setBuscandoAirbnb(true);
 
     try {
-      const dados = await solicitarApiAirbnb({ action: 'preview', url: urlAirbnbIndividual });
+      const urlNormalizada = normalizarUrlAirbnb(urlAirbnbIndividual);
+      if (!urlNormalizada) throw new Error('Informe uma URL HTTPS válida de anúncio Airbnb (/rooms/...).');
+      setUrlAirbnbIndividual(urlNormalizada);
+      const dados = await solicitarApiAirbnb({ action: 'preview', url: urlNormalizada });
       setCamposAirbnb((atuais) => ({
         ...atuais,
         title: dados.title || atuais.title,
         description: dados.description || atuais.description,
         image: dados.image || atuais.image,
+        images: dados.images?.length ? dados.images : dados.image ? [dados.image] : atuais.images,
         city: dados.city || atuais.city,
         state: dados.state || atuais.state,
         neighborhood: dados.neighborhood || atuais.neighborhood,
@@ -132,9 +322,12 @@ export default function PaginaAdminImportar() {
     setSalvandoAirbnb(true);
 
     try {
+      const urlNormalizada = normalizarUrlAirbnb(urlAirbnbIndividual);
+      if (!urlNormalizada) throw new Error('Informe uma URL HTTPS válida de anúncio Airbnb (/rooms/...).');
+      setUrlAirbnbIndividual(urlNormalizada);
       const dados = await solicitarApiAirbnb({
         action: 'save',
-        url: urlAirbnbIndividual,
+        url: urlNormalizada,
         autorizado: autorizacaoAirbnb,
         ...camposAirbnb,
         pricePerNight: Number(camposAirbnb.pricePerNight),
@@ -143,9 +336,11 @@ export default function PaginaAdminImportar() {
         bedrooms: Number(camposAirbnb.bedrooms),
         beds: Number(camposAirbnb.beds),
         bathrooms: Number(camposAirbnb.bathrooms),
+        images: camposAirbnb.images,
       });
       setMensagemAirbnb(dados.message || `Imóvel salvo como rascunho (ID ${dados.propertyId || 'gerado'}).`);
       setUrlAirbnbIndividual('');
+      setTextoAirbnbColado('');
       setCamposAirbnb(CAMPOS_AIRBNB_VAZIOS);
       setAutorizacaoAirbnb(false);
     } catch (erro) {
@@ -325,6 +520,23 @@ export default function PaginaAdminImportar() {
 
   return (
     <main className="mx-auto min-h-screen max-w-4xl px-6 py-10">
+      <div className="mb-5 text-sm text-slate-600" aria-live="polite">
+        {emailLogado ? (
+          <span>
+            {ehAdmin ? 'Acesso de administrador' : 'Conta conectada'}:{' '}
+            <strong className="text-slate-900">{emailLogado}</strong>
+          </span>
+        ) : sessaoVerificada ? (
+          <span>
+            Nenhuma sessão ativa.{' '}
+            <Link href="/login?redirect=/admin/importar" className="font-semibold text-[#155E75] underline">
+              Fazer login
+            </Link>
+          </span>
+        ) : (
+          <span>Verificando sessão...</span>
+        )}
+      </div>
       <div className="mb-6">
         <span className="text-xs font-bold uppercase tracking-wider text-[#E87722]">
           Painel Administrativo
@@ -344,6 +556,31 @@ export default function PaginaAdminImportar() {
             A leitura automática usa apenas os dados públicos que o anúncio disponibiliza. Se não funcionar,
             preencha os campos manualmente. O imóvel será criado como rascunho inativo para revisão.
           </p>
+        </div>
+
+        <div className="mb-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <h3 className="mb-2 text-sm font-semibold text-slate-800">
+            Importar via Texto Copiado (Ctrl+A / Ctrl+C)
+          </h3>
+          <label htmlFor="texto-airbnb-colado" className="mb-2 block text-sm font-semibold text-slate-800">
+            Ou cole o conteúdo copiado da página do anúncio
+          </label>
+          <textarea
+            id="texto-airbnb-colado"
+            rows={5}
+            value={textoAirbnbColado}
+            onChange={(evento) => setTextoAirbnbColado(evento.target.value)}
+            placeholder="Cole aqui o texto copiado do anúncio. Os dados são extraídos localmente, sem IA ou serviço externo."
+            className="w-full rounded-xl border border-slate-300 bg-white p-3 text-sm outline-none focus:border-[#155E75]"
+          />
+          <button
+            type="button"
+            onClick={preencherComTextoColado}
+            disabled={!textoAirbnbColado.trim() || buscandoAirbnb || salvandoAirbnb}
+            className="mt-3 rounded-lg border border-[#155E75] px-4 py-2 text-sm font-semibold text-[#155E75] transition hover:bg-cyan-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Extrair Dados do Texto
+          </button>
         </div>
 
         <form onSubmit={puxarDadosAirbnb} className="flex flex-col gap-3 sm:flex-row">
@@ -476,7 +713,7 @@ export default function PaginaAdminImportar() {
                   required
                   type="number"
                   min={minimo}
-                  step="1"
+                  step={campo === 'bathrooms' ? '0.5' : '1'}
                   value={camposAirbnb[campo]}
                   onChange={(evento) => atualizarCampoAirbnb(campo, evento.target.value)}
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#155E75]"
@@ -495,7 +732,9 @@ export default function PaginaAdminImportar() {
                 unoptimized
                 className="h-16 w-24 rounded-lg object-cover"
               />
-              <span className="text-xs text-slate-600">Prévia da foto principal</span>
+              <span className="text-xs text-slate-600">
+                Prévia da foto principal{camposAirbnb.images.length > 1 ? ` · ${camposAirbnb.images.length} fotos capturadas` : ''}
+              </span>
             </div>
           )}
 
@@ -526,6 +765,38 @@ export default function PaginaAdminImportar() {
             </button>
           </div>
         </form>
+      </section>
+
+      <section className="mb-8 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+        <details>
+          <summary className="cursor-pointer text-sm font-semibold text-slate-700">
+            Atalho Rápido para Chrome (Importar com Fotos)
+          </summary>
+          <p className="mt-2 text-xs leading-relaxed text-slate-600">
+            Exiba a barra de favoritos do Chrome (Ctrl+Shift+B) e arraste o botão abaixo para ela. No Airbnb,
+            clique no favorito para enviar título, descrição e até 10 fotos para esta tela.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <a
+              ref={bookmarkletRef}
+              href="#bookmarklet"
+              draggable
+              className="inline-flex cursor-grab items-center rounded-full bg-[#155E75] px-4 py-2 text-xs font-bold text-white active:cursor-grabbing"
+            >
+              Enviar para GoFérias
+            </a>
+            <button
+              type="button"
+              onClick={copiarBookmarklet}
+              className="rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              Copiar código
+            </button>
+          </div>
+          <code className="mt-3 block max-h-24 overflow-auto break-all rounded-lg bg-white p-3 text-[10px] text-slate-600">
+            {BOOKMARKLET_HREF}
+          </code>
+        </details>
       </section>
 
       <div className="mb-6 flex gap-2 border-b border-slate-200">
@@ -753,5 +1024,13 @@ export default function PaginaAdminImportar() {
         )}
       </section>
     </main>
+  );
+}
+
+export default function PaginaAdminImportar() {
+  return (
+    <Suspense fallback={<main className="mx-auto min-h-screen max-w-4xl px-6 py-10">Carregando painel...</main>}>
+      <ConteudoPaginaAdminImportar />
+    </Suspense>
   );
 }
