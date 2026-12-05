@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { supabase } from '@/lib/supabase';
 import { ADDITIONAL_PROPERTY_MONTHLY_PRICE } from '@/lib/billing';
 
@@ -84,7 +85,8 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
     <>
       <button
         type="button"
-        onClick={() => {
+        onClick={(event) => {
+          event.stopPropagation();
           setErro('');
           setMostrarPlanos(true);
         }}
@@ -93,13 +95,20 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
         Escolher plano
       </button>
 
-      {mostrarPlanos && (
-        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+      {mostrarPlanos && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          onClick={(event) => {
+            event.stopPropagation();
+            if (event.target === event.currentTarget) setMostrarPlanos(false);
+          }}
+        >
           <section
             role="dialog"
             aria-modal="true"
             aria-labelledby="ativar-imovel-titulo"
             className="w-full max-w-xl rounded-3xl bg-white p-6 shadow-2xl sm:p-8"
+            onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -166,7 +175,8 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
               </article>
             </div>
           </section>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );
