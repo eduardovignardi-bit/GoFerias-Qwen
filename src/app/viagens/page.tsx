@@ -86,6 +86,7 @@ export default function MinhasViagens() {
         `)
         .eq('guest_id', user.id)
         .neq('status', 'blocked')
+        .neq('status', 'blocked_ical')
         .order('check_in', { ascending: true });
 
       if (error) throw error;

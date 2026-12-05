@@ -26,6 +26,7 @@ type Imovel = {
   images?: unknown;
   image_url?: string | null;
   plan_type?: 'free' | 'monthly_fixed' | 'commission_5' | 'admin_override' | null;
+  ical_url?: string | null;
   external_ical_url?: string | null;
   ical_last_synced_at?: string | null;
 };
@@ -111,7 +112,7 @@ export default function ModalEditarImovel({
   const [salvoComSucesso, setSalvoComSucesso] = useState(false);
   const [acaoIA, setAcaoIA] = useState<AcaoAssistente | null>(null);
   const [sugestoes, setSugestoes] = useState<string[]>([]);
-  const [icalUrl, setIcalUrl] = useState(imovel.external_ical_url || '');
+  const [icalUrl, setIcalUrl] = useState(imovel.ical_url || imovel.external_ical_url || '');
   const [ultimaSincronizacao, setUltimaSincronizacao] = useState(imovel.ical_last_synced_at || '');
   const [sincronizandoIcal, setSincronizandoIcal] = useState(false);
   const [statusIcal, setStatusIcal] = useState('');
@@ -279,13 +280,13 @@ export default function ModalEditarImovel({
       if (erroSessao) throw erroSessao;
       if (!session) throw new Error('Sua sessão expirou. Entre novamente para sincronizar o calendário.');
 
-      const resposta = await fetch('/api/ical/sync', {
+      const resposta = await fetch('/api/sincronizar-ical', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: 'Bearer '.concat(session.access_token),
         },
-        body: JSON.stringify({ propertyId: imovel.id, icalUrl: url.toString() }),
+        body: JSON.stringify({ property_id: imovel.id, ical_url: url.toString() }),
       });
       const dados: unknown = await resposta.json();
       if (!resposta.ok) {
@@ -306,9 +307,14 @@ export default function ModalEditarImovel({
         typeof dados.importados === 'number'
           ? dados.importados
           : 0;
+      const removidos =
+        typeof dados === 'object' && dados !== null && 'removidos' in dados &&
+        typeof dados.removidos === 'number'
+          ? dados.removidos
+          : 0;
       setIcalUrl(url.toString());
       setUltimaSincronizacao(sincronizadoEm);
-      setStatusIcal(`Sincronização concluída. ${importados} bloqueio(s) importado(s).`);
+      setStatusIcal(`Sincronização concluída. ${importados} bloqueio(s) importado(s); ${removidos} cancelamento(s) removido(s).`);
       onIcalSincronizado?.();
     } catch (error) {
       console.error('Erro ao sincronizar calendário iCal:', error);
@@ -380,6 +386,7 @@ export default function ModalEditarImovel({
           image_url: fotos[0] || '',
           images: fotos,
           description: descricao,
+          ical_url: icalUrl.trim() || null,
         })
         .eq('id', form.id)
         .eq('owner_id', session.user.id)
@@ -786,7 +793,7 @@ export default function ModalEditarImovel({
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#155E75] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#104b5e] disabled:cursor-wait disabled:opacity-60"
                   >
                     {sincronizandoIcal && <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />}
-                    {sincronizandoIcal ? 'Sincronizando...' : 'Sincronizar Agora'}
+                    {sincronizandoIcal ? 'Sincronizando...' : 'Sincronizar iCal'}
                   </button>
                   <p className="text-xs text-slate-500">Os períodos importados serão adicionados como bloqueios de disponibilidade.</p>
                 </div>

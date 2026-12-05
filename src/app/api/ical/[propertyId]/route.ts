@@ -32,7 +32,7 @@ export async function GET(
         `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').split('.')[0]}Z`,
         `DTSTART;VALUE=DATE:${formatarDataICS(r.check_in)}`,
         `DTEND;VALUE=DATE:${formatarDataICS(r.check_out)}`,
-        `SUMMARY:${r.status === 'blocked' ? 'Bloqueado - GoFerias' : 'Reservado - GoFerias'}`,
+        `SUMMARY:${r.status === 'blocked' || r.status === 'blocked_ical' ? 'Bloqueado - GoFerias' : 'Reservado - GoFerias'}`,
         'END:VEVENT'
       );
     });

@@ -3,6 +3,8 @@ import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import PainelIcal from './PainelIcal';
 
+const isBloqueio = (status: string) => status === 'blocked' || status === 'blocked_ical';
+
 export default function ModalCalendarioProprietario({ imovel, userId, onClose }: any) {
   const [reservas, setReservas] = useState<any[]>([]);
   const [mesAtual, setMesAtual] = useState(new Date());
@@ -98,7 +100,7 @@ export default function ModalCalendarioProprietario({ imovel, userId, onClose }:
             const res = getReserva(item.dataStr);
             const sel = item.dataStr === inicio || item.dataStr === fim || (inicio && fim && item.dataStr > inicio && item.dataStr < fim);
             let cor = 'bg-emerald-100 text-emerald-900 border-emerald-300';
-            if (res) cor = res.status === 'blocked' ? 'bg-gray-300 text-gray-700' : 'bg-rose-200 text-rose-900 font-bold';
+            if (res) cor = isBloqueio(res.status) ? 'bg-gray-300 text-gray-700' : 'bg-rose-200 text-rose-900 font-bold';
             else if (sel) cor = 'bg-blue-600 text-white font-bold';
 
             return (
@@ -131,8 +133,8 @@ export default function ModalCalendarioProprietario({ imovel, userId, onClose }:
           <div className="space-y-2 max-h-32 overflow-y-auto">
             {reservas.map((r) => (
               <div key={r.id} className="text-xs p-2 rounded-lg border bg-gray-50 flex justify-between">
-                <span>{r.status === 'blocked' ? 'Bloqueio/iCal' : 'Reserva'}: {r.check_in} a {r.check_out}</span>
-                {r.status !== 'blocked' && <strong>R$ {Number(r.total_price).toFixed(2)}</strong>}
+                <span>{isBloqueio(r.status) ? 'Bloqueio/iCal' : 'Reserva'}: {r.check_in} a {r.check_out}</span>
+                {!isBloqueio(r.status) && <strong>R$ {Number(r.total_price).toFixed(2)}</strong>}
               </div>
             ))}
           </div>

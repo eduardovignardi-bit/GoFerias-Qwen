@@ -28,6 +28,7 @@ type Imovel = {
   created_at?: string | null;
   images?: unknown;
   image_url?: string | null;
+  ical_url?: string | null;
   external_ical_url?: string | null;
   ical_last_synced_at?: string | null;
 };
@@ -120,7 +121,9 @@ function statusReserva(reserva: Reserva) {
   if (status === 'cancelled' || status === 'canceled' || status === 'rejected') {
     return { categoria: 'canceladas' as const, rotulo: 'Cancelada' };
   }
-  if (status === 'blocked') return { categoria: 'bloqueadas' as const, rotulo: 'Bloqueio' };
+  if (status === 'blocked' || status === 'blocked_ical') {
+    return { categoria: 'bloqueadas' as const, rotulo: 'Bloqueio' };
+  }
   return { categoria: 'outras' as const, rotulo: 'Não informado' };
 }
 
@@ -553,7 +556,9 @@ export default function AreaAnfitriao() {
   const mensalidadeAtual = quantidadeAdicionaisCobrados * ADDITIONAL_PROPERTY_MONTHLY_PRICE;
 
   const resumoFinanceiro = useMemo(() => {
-    const reservasValidas = reservas.filter((reserva) => reserva.status !== 'blocked');
+    const reservasValidas = reservas.filter(
+      (reserva) => statusReserva(reserva).categoria !== 'bloqueadas'
+    );
     const totalBruto = reservasValidas.reduce(
       (soma, reserva) => soma + (Number(reserva.total_price) || 0),
       0
@@ -647,7 +652,7 @@ export default function AreaAnfitriao() {
   }, [dataReferencia, imoveis, reservas]);
 
   const reservasRecentes = [...reservas]
-    .filter((reserva) => reserva.status !== 'blocked')
+    .filter((reserva) => statusReserva(reserva).categoria !== 'bloqueadas')
     .slice(0, 5);
 
   const reservasFiltradas = reservas

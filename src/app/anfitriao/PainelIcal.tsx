@@ -3,12 +3,12 @@ import { useState, type FormEvent } from 'react';
 import { supabase } from '@/lib/supabase';
 
 type Props = {
-  imovel: { id: string; external_ical_url?: string | null };
+  imovel: { id: string; ical_url?: string | null; external_ical_url?: string | null };
   onSincronizado: () => void;
 };
 
 export default function PainelIcal({ imovel, onSincronizado }: Props) {
-  const [icalExterno, setIcalExterno] = useState(imovel.external_ical_url || '');
+  const [icalExterno, setIcalExterno] = useState(imovel.ical_url || imovel.external_ical_url || '');
   const [sincronizando, setSincronizando] = useState(false);
   const [mensagem, setMensagem] = useState('');
   const [erro, setErro] = useState('');
@@ -27,22 +27,24 @@ export default function PainelIcal({ imovel, onSincronizado }: Props) {
       const { data: { session }, error: erroSessao } = await supabase.auth.getSession();
       if (erroSessao) throw erroSessao;
       if (!session) throw new Error('Entre na sua conta para sincronizar o calendário.');
-      const res = await fetch('/api/ical/sync', {
+      const res = await fetch('/api/sincronizar-ical', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: 'Bearer '.concat(session.access_token),
         },
         body: JSON.stringify({
-          propertyId: imovel.id,
-          icalUrl: icalExterno,
+          property_id: imovel.id,
+          ical_url: icalExterno,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Erro ao sincronizar.');
       }
-      setMensagem(`Sincronização concluída! ${data.importados} bloqueio(s) importado(s).`);
+      setMensagem(
+        `Sincronização concluída! ${data.importados} bloqueio(s) importado(s); ${data.removidos || 0} cancelamento(s) removido(s).`
+      );
       onSincronizado();
     } catch (error) {
       console.error('Erro ao sincronizar calendário iCal:', error);
