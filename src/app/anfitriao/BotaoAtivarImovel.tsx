@@ -1,57 +1,173 @@
 'use client';
+
 import { useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { ADDITIONAL_PROPERTY_MONTHLY_PRICE } from '@/lib/billing';
 
-export default function BotaoAtivarImovel({ imovel }: { imovel: { id: string } }) {
+type Props = {
+  imovel: { id: string };
+  onActivated?: () => void;
+};
+
+async function lerResposta(resposta: Response) {
+  const texto = await resposta.text();
+  try {
+    return JSON.parse(texto) as { error?: string; checkoutUrl?: string };
+  } catch {
+    throw new Error(texto || `O servidor retornou uma resposta inválida (HTTP ${resposta.status}).`);
+  }
+}
+
+export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
+  const [mostrarPlanos, setMostrarPlanos] = useState(false);
   const [gerando, setGerando] = useState(false);
+  const [erro, setErro] = useState('');
 
-  const handlePagar = async () => {
+  const obterSessao = async () => {
+    const { data: { session }, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    if (!session) throw new Error('Sua sessão expirou. Entre novamente para continuar.');
+    return session;
+  };
+
+  const handlePlanoMensal = async () => {
+    setErro('');
     setGerando(true);
     try {
-      const { data: { session }, error: erroSessao } = await supabase.auth.getSession();
-      if (erroSessao) throw erroSessao;
-      if (!session) {
-        window.alert('Sua sessão expirou. Entre novamente para continuar.');
-        return;
-      }
-
-      const res = await fetch('/api/checkout', {
+      const session = await obterSessao();
+      const resposta = await fetch('/api/checkout', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({
-          propertyId: imovel.id,
-        }),
+        body: JSON.stringify({ propertyId: imovel.id }),
       });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        alert(data.error || 'Erro ao iniciar pagamento.');
-        return;
-      }
-
-      if (typeof data.checkoutUrl !== 'string') {
-        throw new Error('O checkout não retornou um endereço válido.');
-      }
-      window.location.href = data.checkoutUrl;
+      const dados = await lerResposta(resposta);
+      if (!resposta.ok) throw new Error(dados.error || 'Erro ao iniciar o pagamento.');
+      if (!dados.checkoutUrl) throw new Error('O Mercado Pago não retornou o endereço do checkout.');
+      window.location.href = dados.checkoutUrl;
     } catch (error) {
-      console.error('Erro ao iniciar assinatura:', error);
-      window.alert(error instanceof Error ? error.message : 'Erro de conexão ao gerar assinatura.');
+      console.error('Erro ao iniciar assinatura mensal:', error);
+      setErro(error instanceof Error ? error.message : 'Erro de conexão ao gerar assinatura.');
+    } finally {
+      setGerando(false);
+    }
+  };
+
+  const handlePlanoParceiro = async () => {
+    setErro('');
+    setGerando(true);
+    try {
+      const session = await obterSessao();
+      const resposta = await fetch('/api/anfitriao/ativar-comissao', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ propertyId: imovel.id }),
+      });
+      const dados = await lerResposta(resposta);
+      if (!resposta.ok) throw new Error(dados.error || 'Não foi possível ativar o plano parceiro.');
+      setMostrarPlanos(false);
+      onActivated?.();
+    } catch (error) {
+      console.error('Erro ao ativar plano parceiro:', error);
+      setErro(error instanceof Error ? error.message : 'Não foi possível ativar o plano parceiro.');
     } finally {
       setGerando(false);
     }
   };
 
   return (
-    <button
-      onClick={handlePagar}
-      disabled={gerando}
-      className="px-4 py-2 bg-[#E87722] hover:bg-[#d16617] text-white text-xs font-semibold rounded-lg disabled:bg-gray-300 transition shadow-xs"
-    >
-      {gerando ? 'Abrindo...' : 'Assinar (R$ 69,96/mês)'}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setErro('');
+          setMostrarPlanos(true);
+        }}
+        className="rounded-lg bg-[#E87722] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#d16617]"
+      >
+        Escolher plano
+      </button>
+
+      {mostrarPlanos && (
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ativar-imovel-titulo"
+            className="w-full max-w-xl rounded-3xl bg-white p-6 shadow-2xl sm:p-8"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#155E75]">Imóvel adicional</p>
+                <h2 id="ativar-imovel-titulo" className="mt-1 text-xl font-bold text-slate-950">
+                  Escolha como ativar
+                </h2>
+                <p className="mt-2 text-sm text-slate-600">
+                  Selecione a modalidade de cobrança para publicar este anúncio.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMostrarPlanos(false)}
+                aria-label="Fechar escolha de plano"
+                className="rounded-full px-3 py-1 text-xl text-slate-500 hover:bg-slate-100"
+              >
+                ×
+              </button>
+            </div>
+
+            {erro && (
+              <p role="alert" className="mt-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                {erro}
+              </p>
+            )}
+
+            <div className="mt-6 grid gap-4 sm:grid-cols-2">
+              <article className="flex flex-col rounded-2xl border border-slate-200 p-5">
+                <h3 className="font-bold text-slate-900">Plano Mensal Fixo</h3>
+                <p className="mt-2 text-2xl font-bold text-slate-950">
+                  R$ {ADDITIONAL_PROPERTY_MONTHLY_PRICE.toFixed(2).replace('.', ',')}
+                  <span className="text-sm font-medium text-slate-500">/mês</span>
+                </p>
+                <p className="mt-2 flex-1 text-sm leading-6 text-slate-600">
+                  0% de comissão por reserva. A ativação ocorre após a autorização da assinatura no Mercado Pago.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handlePlanoMensal()}
+                  disabled={gerando}
+                  className="mt-5 rounded-xl bg-[#155E75] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#104b5e] disabled:cursor-wait disabled:opacity-60"
+                >
+                  {gerando ? 'Conectando...' : 'Continuar para pagamento'}
+                </button>
+              </article>
+
+              <article className="flex flex-col rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5">
+                <h3 className="font-bold text-slate-900">Plano Parceiro</h3>
+                <p className="mt-2 text-2xl font-bold text-slate-950">
+                  5% <span className="text-sm font-medium text-slate-500">por reserva</span>
+                </p>
+                <p className="mt-2 flex-1 text-sm leading-6 text-slate-600">
+                  R$ 0,00 de mensalidade fixa. O imóvel é ativado imediatamente; a comissão incide somente sobre as diárias.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handlePlanoParceiro()}
+                  disabled={gerando}
+                  className="mt-5 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white transition hover:bg-emerald-800 disabled:cursor-wait disabled:opacity-60"
+                >
+                  {gerando ? 'Ativando...' : 'Ativar plano parceiro'}
+                </button>
+              </article>
+            </div>
+          </section>
+        </div>
+      )}
+    </>
   );
 }

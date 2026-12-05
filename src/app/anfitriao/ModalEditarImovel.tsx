@@ -2,7 +2,7 @@
 import { LISTA_COMODIDADES } from '@/lib/comodidades';
 import { useMemo, useState, type FormEvent } from 'react';
 import { supabase } from '@/lib/supabase';
-import { PLATFORM_COMMISSION_RATE } from '@/lib/billing';
+import { PARTNER_COMMISSION_RATE, PLATFORM_COMMISSION_RATE } from '@/lib/billing';
 import GaleriaEditor from './GaleriaEditor';
 import CamposEndereco from './CamposEndereco';
 
@@ -25,6 +25,7 @@ type Imovel = {
   cleaning_fee?: number | string | null;
   images?: unknown;
   image_url?: string | null;
+  plan_type?: 'free' | 'monthly_fixed' | 'commission_5' | 'admin_override' | null;
   external_ical_url?: string | null;
   ical_last_synced_at?: string | null;
 };
@@ -166,15 +167,18 @@ export default function ModalEditarImovel({
     const limpeza = Number(form.cleaning_fee);
     const diariaCentavos = Number.isFinite(diaria) ? Math.round(diaria * 100) : 0;
     const limpezaCentavos = Number.isFinite(limpeza) ? Math.max(0, Math.round(limpeza * 100)) : 0;
-    const comissaoCentavos = Math.round(diariaCentavos * PLATFORM_COMMISSION_RATE);
+    const taxaComissao =
+      imovel.plan_type === 'commission_5' ? PARTNER_COMMISSION_RATE : PLATFORM_COMMISSION_RATE;
+    const comissaoCentavos = Math.round(diariaCentavos * taxaComissao);
     return {
       diariaCentavos,
       limpezaCentavos,
       comissaoCentavos,
+      taxaComissao,
       totalHospedeCentavos: diariaCentavos + limpezaCentavos,
       liquidoAnfitriaoCentavos: diariaCentavos - comissaoCentavos + limpezaCentavos,
     };
-  }, [form.price_per_night, form.cleaning_fee]);
+  }, [form.price_per_night, form.cleaning_fee, imovel.plan_type]);
 
   const atualizarCampo = <K extends keyof FormularioImovel>(campo: K, valor: FormularioImovel[K]) => {
     setForm((atual) => ({ ...atual, [campo]: valor }));
@@ -384,9 +388,8 @@ export default function ModalEditarImovel({
 
       if (erroSalvar) throw erroSalvar;
       if (!data) throw new Error('Imóvel não encontrado ou você não tem permissão para editá-lo.');
-      onSalvo();
       setSalvoComSucesso(true);
-      window.setTimeout(onClose, 900);
+      onSalvo();
     } catch (error) {
       console.error('Erro ao salvar imóvel:', error);
       setErro(error instanceof Error ? error.message : 'Não foi possível salvar o imóvel.');
@@ -727,7 +730,6 @@ export default function ModalEditarImovel({
                   )}
                 </div>
 
-                {/* Card Atualizado: Prévia com 0% de Comissão (Repasse Integral) */}
                 <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-5">
                   <h4 className="font-bold text-slate-900">Prévia de 1 diária</h4>
                   <div className="mt-4 space-y-3 text-sm">
@@ -744,12 +746,12 @@ export default function ModalEditarImovel({
                       <span>{formatarMoeda(valores.totalHospedeCentavos)}</span>
                     </div>
                     <div className="flex justify-between gap-4 rounded-xl bg-emerald-50 px-3 py-3 font-bold text-emerald-800">
-                      <span>Você recebe (100% integral)</span>
-                      <span>{formatarMoeda(valores.totalHospedeCentavos)}</span>
+                      <span>Você recebe ({Math.round(valores.taxaComissao * 100)}% sobre diárias)</span>
+                      <span>{formatarMoeda(valores.liquidoAnfitriaoCentavos)}</span>
                     </div>
                   </div>
                   <p className="mt-3 text-xs leading-relaxed text-slate-500">
-                    O GoFérias não cobra comissão por reserva. O valor da diária e da taxa de limpeza são repassados integralmente a você.
+                    A comissão do plano incide somente sobre as diárias; a taxa de limpeza é repassada integralmente.
                   </p>
                 </div>
               </section>

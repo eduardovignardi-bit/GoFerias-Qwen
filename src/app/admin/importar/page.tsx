@@ -63,14 +63,20 @@ const BOOKMARKLET_HREF = `javascript:(function(){
 var limpar=function(valor){try{var u=new URL(valor,window.location.href);var s=u.origin+u.pathname;if(u.protocol!=='https:'||s.indexOf('muscache.com/im/pictures')===-1||/\\/User|\\/profile/i.test(s))return'';return s}catch(e){return''}};
 var fotos=[];
 var adicionar=function(valor){var limpa=limpar(valor);if(limpa&&limpa.length<=900&&fotos.indexOf(limpa)===-1&&fotos.length<8)fotos.push(limpa)};
-Array.from(document.querySelectorAll('img')).forEach(function(i){
-var srcset=i.getAttribute('srcset')||'';
-var maior=srcset.split(',').map(function(item){var p=item.trim().split(/\\s+/);var d=p[1]||'';var n=parseFloat(d)||1;return{src:p[0],res:d.slice(-1)==='w'?n:n*1000}}).filter(function(p){return!!p.src}).sort(function(a,b){return b.res-a.res})[0];
-if(maior)adicionar(maior.src);
-adicionar(i.currentSrc||i.src||i.getAttribute('data-original-uri'));
-});
 var doJson=document.body.innerHTML.match(/https:\\/\\/a0\\.muscache\\.com\\/im\\/pictures\\/[^"'\\s\\\\]+/g)||[];
 doJson.forEach(adicionar);
+Array.from(document.querySelectorAll('script')).forEach(function(s){
+var encontrados=(s.textContent||'').match(/https?:\\\\?\\/\\\\?\\/a0\\.muscache\\.com\\\\?\\/im\\\\?\\/pictures\\\\?\\/[^"'\\s\\\\]+/g)||[];
+encontrados.forEach(adicionar);
+});
+Array.from(document.querySelectorAll('img')).forEach(function(i){
+adicionar(i.getAttribute('data-original-uri'));
+adicionar(i.currentSrc);
+adicionar(i.src);
+var srcset=i.getAttribute('srcset')||'';
+var candidatos=srcset.split(',').map(function(item){var p=item.trim().split(/\\s+/);var d=p[1]||'';var n=parseFloat(d)||1;return{src:p[0],res:d.slice(-1)==='w'?n:n*1000}}).filter(function(p){return!!p.src}).sort(function(a,b){return b.res-a.res});
+if(candidatos.length)adicionar(candidatos[0].src);
+});
 var dados={titulo:(document.querySelector('h1')?.innerText||document.title).slice(0,200),descricao:(document.querySelector('meta[name="description"]')?.content||'').slice(0,1000),fotos:fotos,url:window.location.href.split('?')[0].slice(0,1500),texto:(document.body.innerText||'').replace(/[ \\t]+/g,' ').replace(/\\n{3,}/g,'\\n\\n').slice(0,1800)};
 var serializado=encodeURIComponent(JSON.stringify(dados));
 while(serializado.length>7000&&dados.fotos.length){dados.fotos.pop();serializado=encodeURIComponent(JSON.stringify(dados))}

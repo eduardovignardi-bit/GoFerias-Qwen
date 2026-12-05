@@ -81,7 +81,7 @@ export async function POST(request: Request) {
       if (statusPgto === 'approved' && valorPagoCentavos === valorAssinaturaCentavos) {
         const { error: erroImovel } = await supabaseAdmin
           .from('properties')
-          .update({ is_active: true, is_paid_slot: true })
+          .update({ is_active: true, is_paid_slot: true, plan_type: 'monthly_fixed' })
           .eq('id', referencia);
 
         if (erroImovel) throw erroImovel;
@@ -108,7 +108,7 @@ export async function POST(request: Request) {
       const ativarImovel = assinatura.status === 'authorized';
       const { error: erroAssinatura } = await supabaseAdmin
         .from('properties')
-        .update({ is_active: ativarImovel, is_paid_slot: true })
+        .update({ is_active: ativarImovel, is_paid_slot: true, plan_type: 'monthly_fixed' })
         .eq('id', imovelId);
 
       if (erroAssinatura) throw erroAssinatura;
