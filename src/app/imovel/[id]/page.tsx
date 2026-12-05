@@ -10,6 +10,7 @@ type ImovelSeo = {
   title: string | null;
   description: string | null;
   city: string | null;
+  neighborhood: string | null;
   state: string | null;
   location: string | null;
   images: unknown;
@@ -25,7 +26,7 @@ type PaginaDetalhesImovelProps = {
 const buscarImovelSeo = cache(async (id: string): Promise<ImovelSeo | null> => {
   const { data, error } = await supabase
     .from('properties')
-    .select('id, title, description, city, state, location, images, image_url, price_per_night')
+    .select('id, title, description, city, neighborhood, state, location, images, image_url, price_per_night')
     .eq('id', id)
     .maybeSingle();
 
@@ -44,19 +45,22 @@ function obterFotoPrincipal(imovel: ImovelSeo): string | undefined {
 }
 
 function obterTitulo(imovel: ImovelSeo): string {
-  return imovel.title || `Imóvel para temporada em ${imovel.city || imovel.location || 'destaque'}`;
+  return imovel.title || `Imóvel para temporada em ${imovel.city || imovel.neighborhood || imovel.location || 'destaque'}`;
 }
 
 function obterDescricao(imovel: ImovelSeo): string {
-  const destino = imovel.city || imovel.location;
-  const descricao = imovel.description?.replace(/\s+/g, ' ').trim()
-    || 'Veja fotos, valores e disponibilidade deste imóvel para temporada no GoFérias.';
-  if (!destino || descricao.toLocaleLowerCase('pt-BR').includes(destino.toLocaleLowerCase('pt-BR'))) {
-    return descricao.slice(0, 200);
+  const destino = [imovel.neighborhood, imovel.city || imovel.location].filter(Boolean).join(', ');
+  const diaria = Number(imovel.price_per_night);
+  const resumo = imovel.description?.replace(/\s+/g, ' ').trim()
+    || (Number.isFinite(diaria) && diaria > 0
+      ? `Diárias a partir de ${diaria.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}.`
+      : 'Veja fotos, valores e disponibilidade deste imóvel para temporada no GoFérias.');
+  if (!destino || resumo.toLocaleLowerCase('pt-BR').includes(destino.toLocaleLowerCase('pt-BR'))) {
+    return resumo.slice(0, 200);
   }
 
   const sufixo = ` Localização: ${destino}.`;
-  return `${descricao.slice(0, Math.max(0, 200 - sufixo.length)).trimEnd()}${sufixo}`;
+  return `${resumo.slice(0, Math.max(0, 200 - sufixo.length)).trimEnd()}${sufixo}`;
 }
 
 export async function generateMetadata({
@@ -73,7 +77,7 @@ export async function generateMetadata({
   }
 
   const tituloImovel = obterTitulo(imovel);
-  const destino = imovel.city || imovel.location;
+  const destino = imovel.city || imovel.neighborhood || imovel.location;
   const tituloComDestino = destino &&
     !tituloImovel.toLocaleLowerCase('pt-BR').includes(destino.toLocaleLowerCase('pt-BR'))
     ? `${tituloImovel} em ${destino}`
@@ -137,12 +141,13 @@ async function PaginaImovelDinamica({ params, searchParams }: PaginaDetalhesImov
         '@context': 'https://schema.org',
         '@type': 'VacationRental',
         name: obterTitulo(imovel),
+        description: obterDescricao(imovel),
         ...(fotoPrincipal ? { image: [fotoPrincipal] } : {}),
-        ...(imovel.city
+        ...(imovel.city || imovel.neighborhood || imovel.location
           ? {
               address: {
                 '@type': 'PostalAddress',
-                addressLocality: imovel.city,
+                addressLocality: imovel.city || imovel.neighborhood || imovel.location,
                 ...(imovel.state ? { addressRegion: imovel.state } : {}),
                 addressCountry: 'BR',
               },
