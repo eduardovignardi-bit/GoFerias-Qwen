@@ -53,6 +53,23 @@ type AbaPainel = 'visao-geral' | 'imoveis' | 'reservas' | 'assinatura';
 type FiltroReserva = 'todas' | 'confirmadas' | 'pendentes' | 'canceladas';
 type ToastPainel = { mensagem: string; tipo: 'sucesso' | 'erro' | 'info' } | null;
 
+function normalizarUrlAirbnb(valor: string): string | null {
+  try {
+    const url = new URL(valor);
+    if (
+      url.protocol !== 'https:' ||
+      !['airbnb.com.br', 'www.airbnb.com.br', 'airbnb.com', 'www.airbnb.com'].includes(url.hostname.toLowerCase())
+    ) {
+      return null;
+    }
+
+    const id = /^\/rooms\/(\d+)(?:\/|$)/.exec(url.pathname)?.[1];
+    return id ? `https://www.airbnb.com.br/rooms/${id}` : null;
+  } catch {
+    return null;
+  }
+}
+
 const formatarMoeda = (valor: number) =>
   (() => {
     const centavos = Math.round((Number.isFinite(valor) ? valor : 0) * 100);
@@ -438,17 +455,24 @@ export default function AreaAnfitriao() {
         return;
       }
 
+      const urlNormalizada = normalizarUrlAirbnb(urlAirbnb);
+      if (!urlNormalizada) {
+        window.alert('Informe uma URL HTTPS válida de um anúncio Airbnb (/rooms/...).');
+        return;
+      }
+      setUrlAirbnb(urlNormalizada);
+
       const response = await fetch('/api/importar', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ url: urlAirbnb, textoManual }),
+        body: JSON.stringify({ url: urlNormalizada, textoManual }),
       });
       const data = await response.json();
 
-      if (data.bloqueioAirbnb) {
+      if (data.bloqueioAirbnb || response.status === 422) {
         setMostrarTextoManual(true);
         window.alert(data.error);
         return;
