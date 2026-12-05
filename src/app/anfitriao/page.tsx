@@ -213,6 +213,7 @@ export default function AreaAnfitriao() {
   const [filtroReserva, setFiltroReserva] = useState<FiltroReserva>('todas');
   const [reservaExpandida, setReservaExpandida] = useState<string | null>(null);
   const [imoveisAtualizando, setImoveisAtualizando] = useState<Record<string, boolean>>({});
+  const [imovelExcluindoId, setImovelExcluindoId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastPainel>(null);
   const [respondendoId, setRespondendoId] = useState<string | null>(null);
   const [dataReferencia, setDataReferencia] = useState<number | null>(null);
@@ -468,6 +469,66 @@ export default function AreaAnfitriao() {
       setToast({ mensagem: 'Não foi possível alterar o status do anúncio. Tente novamente.', tipo: 'erro' });
     } finally {
       setImoveisAtualizando((atualizando) => ({ ...atualizando, [imovel.id]: false }));
+    }
+  };
+
+  const excluirImovel = async (imovel: Imovel) => {
+    if (imovelExcluindoId) return;
+    const confirmado = window.confirm(
+      'Tem certeza que deseja excluir este imóvel permanentemente? Esta ação não pode ser desfeita.\n\nAs reservas vinculadas também serão removidas caso existam.'
+    );
+    if (!confirmado) return;
+
+    setImovelExcluindoId(imovel.id);
+    try {
+      const { data: { session }, error: erroSessao } = await supabase.auth.getSession();
+      if (erroSessao) throw erroSessao;
+      if (!session?.user) throw new Error('Sua sessão expirou. Entre novamente para excluir o imóvel.');
+
+      const usuarioEhAdmin =
+        session.user.email?.toLowerCase().trim() === 'eduardovignardi@gmail.com';
+      if (!usuarioEhAdmin && session.user.id !== userId) {
+        throw new Error('Você não tem permissão para excluir este imóvel.');
+      }
+
+      const excluirRegistroImovel = () => {
+        let consulta = supabase.from('properties').delete().eq('id', imovel.id);
+        if (!usuarioEhAdmin) consulta = consulta.eq('owner_id', session.user.id);
+        return consulta.select('id').maybeSingle();
+      };
+
+      let { data, error } = await excluirRegistroImovel();
+      if (error?.code === '23503') {
+        const { error: erroReservas } = await supabase
+          .from('bookings')
+          .delete()
+          .eq('property_id', imovel.id);
+        if (erroReservas) {
+          throw new Error(
+            'Não foi possível remover as reservas vinculadas. Verifique a política de DELETE da tabela bookings no Supabase.'
+          );
+        }
+        ({ data, error } = await excluirRegistroImovel());
+      }
+
+      if (error) throw error;
+      if (!data) {
+        throw new Error('Imóvel não encontrado ou a política de acesso do Supabase bloqueou a exclusão.');
+      }
+
+      setImoveis((atuais) => atuais.filter((item) => item.id !== imovel.id));
+      setReservas((atuais) => atuais.filter((reserva) => reserva.property_id !== imovel.id));
+      setImovelEditando((atual) => (atual?.id === imovel.id ? null : atual));
+      setImovelCalendario((atual) => (atual?.id === imovel.id ? null : atual));
+      setToast({ mensagem: 'Imóvel excluído com sucesso.', tipo: 'sucesso' });
+    } catch (error) {
+      console.error('Erro ao excluir imóvel:', error);
+      setToast({
+        mensagem: error instanceof Error ? error.message : 'Não foi possível excluir o imóvel. Tente novamente.',
+        tipo: 'erro',
+      });
+    } finally {
+      setImovelExcluindoId(null);
     }
   };
 
@@ -1365,6 +1426,14 @@ export default function AreaAnfitriao() {
                             >
                               <IconePainel nome="edit" className="h-3.5 w-3.5" />
                               Editar anúncio
+                            </button>
+                            <button
+                              type="button"
+                              disabled={imovelExcluindoId === imovel.id}
+                              onClick={() => void excluirImovel(imovel)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              {imovelExcluindoId === imovel.id ? 'Excluindo…' : 'Excluir'}
                             </button>
                             <a
                               href={`/imovel/${imovel.id}`}
