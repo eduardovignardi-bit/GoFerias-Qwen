@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Image from 'next/image';
 import { supabase } from '@/lib/supabase';
 
 type ResultadoItem = {
@@ -9,6 +10,69 @@ type ResultadoItem = {
   titulo?: string;
   motivo?: string;
 };
+
+type CamposImportacaoAirbnb = {
+  title: string;
+  description: string;
+  image: string;
+  city: string;
+  state: string;
+  neighborhood: string;
+  pricePerNight: string;
+  cleaningFee: string;
+  guests: string;
+  bedrooms: string;
+  beds: string;
+  bathrooms: string;
+};
+
+type RespostaImportacaoAirbnb = {
+  error?: string;
+  title?: string;
+  description?: string;
+  image?: string;
+  city?: string;
+  state?: string;
+  neighborhood?: string;
+  propertyId?: string;
+  message?: string;
+};
+
+const CAMPOS_AIRBNB_VAZIOS: CamposImportacaoAirbnb = {
+  title: '',
+  description: '',
+  image: '',
+  city: '',
+  state: '',
+  neighborhood: '',
+  pricePerNight: '',
+  cleaningFee: '0',
+  guests: '',
+  bedrooms: '',
+  beds: '',
+  bathrooms: '',
+};
+
+async function solicitarApiAirbnb(payload: Record<string, unknown>): Promise<RespostaImportacaoAirbnb> {
+  const { data: { session }, error: erroSessao } = await supabase.auth.getSession();
+  if (erroSessao) throw erroSessao;
+  if (!session) throw new Error('Entre com a conta administradora para importar um anúncio.');
+
+  const resposta = await fetch('/api/importar-airbnb', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session.access_token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  const dados = await resposta.json().catch(() => null) as RespostaImportacaoAirbnb | null;
+  if (!resposta.ok) {
+    throw new Error(dados?.error || 'Não foi possível concluir a importação.');
+  }
+  if (!dados) throw new Error('O servidor retornou uma resposta inválida.');
+  return dados;
+}
 
 export default function PaginaAdminImportar() {
   const [aba, setAba] = useState<'links' | 'csv'>('links');
@@ -24,6 +88,72 @@ export default function PaginaAdminImportar() {
   const [imovelTransferindo, setImovelTransferindo] = useState<{ id: string; title: string } | null>(null);
   const [emailDestino, setEmailDestino] = useState('');
   const [transferindo, setTransferindo] = useState(false);
+  const [urlAirbnbIndividual, setUrlAirbnbIndividual] = useState('');
+  const [camposAirbnb, setCamposAirbnb] = useState<CamposImportacaoAirbnb>(CAMPOS_AIRBNB_VAZIOS);
+  const [autorizacaoAirbnb, setAutorizacaoAirbnb] = useState(false);
+  const [buscandoAirbnb, setBuscandoAirbnb] = useState(false);
+  const [salvandoAirbnb, setSalvandoAirbnb] = useState(false);
+  const [erroAirbnb, setErroAirbnb] = useState('');
+  const [mensagemAirbnb, setMensagemAirbnb] = useState('');
+
+  const atualizarCampoAirbnb = (campo: keyof CamposImportacaoAirbnb, valor: string) => {
+    setCamposAirbnb((atuais) => ({ ...atuais, [campo]: valor }));
+  };
+
+  const puxarDadosAirbnb = async (evento: React.FormEvent<HTMLFormElement>) => {
+    evento.preventDefault();
+    setErroAirbnb('');
+    setMensagemAirbnb('');
+    setBuscandoAirbnb(true);
+
+    try {
+      const dados = await solicitarApiAirbnb({ action: 'preview', url: urlAirbnbIndividual });
+      setCamposAirbnb((atuais) => ({
+        ...atuais,
+        title: dados.title || atuais.title,
+        description: dados.description || atuais.description,
+        image: dados.image || atuais.image,
+        city: dados.city || atuais.city,
+        state: dados.state || atuais.state,
+        neighborhood: dados.neighborhood || atuais.neighborhood,
+      }));
+      setMensagemAirbnb('Dados encontrados. Revise todos os campos e complete as informações que não vieram do anúncio.');
+    } catch (erro) {
+      setErroAirbnb(erro instanceof Error ? erro.message : 'Não foi possível ler o anúncio. Preencha os campos manualmente.');
+    } finally {
+      setBuscandoAirbnb(false);
+    }
+  };
+
+  const salvarImportacaoAirbnb = async (evento: React.FormEvent<HTMLFormElement>) => {
+    evento.preventDefault();
+    setErroAirbnb('');
+    setMensagemAirbnb('');
+    setSalvandoAirbnb(true);
+
+    try {
+      const dados = await solicitarApiAirbnb({
+        action: 'save',
+        url: urlAirbnbIndividual,
+        autorizado: autorizacaoAirbnb,
+        ...camposAirbnb,
+        pricePerNight: Number(camposAirbnb.pricePerNight),
+        cleaningFee: Number(camposAirbnb.cleaningFee),
+        guests: Number(camposAirbnb.guests),
+        bedrooms: Number(camposAirbnb.bedrooms),
+        beds: Number(camposAirbnb.beds),
+        bathrooms: Number(camposAirbnb.bathrooms),
+      });
+      setMensagemAirbnb(dados.message || `Imóvel salvo como rascunho (ID ${dados.propertyId || 'gerado'}).`);
+      setUrlAirbnbIndividual('');
+      setCamposAirbnb(CAMPOS_AIRBNB_VAZIOS);
+      setAutorizacaoAirbnb(false);
+    } catch (erro) {
+      setErroAirbnb(erro instanceof Error ? erro.message : 'Não foi possível salvar o imóvel.');
+    } finally {
+      setSalvandoAirbnb(false);
+    }
+  };
 
   const baixarModeloCsv = () => {
     const cabecalho = 'titulo;cidade;estado;diaria;limpeza;hospedes;quartos;imagem;ical_url;descricao';
@@ -206,6 +336,197 @@ export default function PaginaAdminImportar() {
           Importe imóveis por link direto ou via planilha CSV/Excel.
         </p>
       </div>
+
+      <section className="mb-8 rounded-2xl border border-[#155E75]/20 bg-white p-6 shadow-sm">
+        <div className="mb-5">
+          <h2 className="text-lg font-bold text-slate-900">Importar anúncio do Airbnb</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            A leitura automática usa apenas os dados públicos que o anúncio disponibiliza. Se não funcionar,
+            preencha os campos manualmente. O imóvel será criado como rascunho inativo para revisão.
+          </p>
+        </div>
+
+        <form onSubmit={puxarDadosAirbnb} className="flex flex-col gap-3 sm:flex-row">
+          <label className="flex-1">
+            <span className="mb-1 block text-xs font-semibold text-slate-700">URL pública do anúncio</span>
+            <input
+              type="url"
+              required
+              placeholder="https://www.airbnb.com.br/rooms/..."
+              value={urlAirbnbIndividual}
+              onChange={(evento) => setUrlAirbnbIndividual(evento.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#155E75]"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={buscandoAirbnb || salvandoAirbnb}
+            className="self-end rounded-xl bg-[#155E75] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#104b5e] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {buscandoAirbnb ? 'Buscando...' : 'Puxar Dados'}
+          </button>
+        </form>
+
+        {(erroAirbnb || mensagemAirbnb) && (
+          <div
+            role={erroAirbnb ? 'alert' : 'status'}
+            className={`mt-4 rounded-xl border p-3 text-sm ${
+              erroAirbnb
+                ? 'border-amber-200 bg-amber-50 text-amber-900'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+            }`}
+          >
+            {erroAirbnb || mensagemAirbnb}
+          </div>
+        )}
+
+        <form onSubmit={salvarImportacaoAirbnb} className="mt-6 space-y-4 border-t border-slate-100 pt-5">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="sm:col-span-2">
+              <span className="mb-1 block text-xs font-semibold text-slate-700">Título</span>
+              <input
+                required
+                maxLength={120}
+                value={camposAirbnb.title}
+                onChange={(evento) => atualizarCampoAirbnb('title', evento.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#155E75]"
+              />
+            </label>
+            <label className="sm:col-span-2">
+              <span className="mb-1 block text-xs font-semibold text-slate-700">Descrição</span>
+              <textarea
+                required
+                maxLength={5000}
+                rows={4}
+                value={camposAirbnb.description}
+                onChange={(evento) => atualizarCampoAirbnb('description', evento.target.value)}
+                className="w-full resize-y rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#155E75]"
+              />
+            </label>
+            <label className="sm:col-span-2">
+              <span className="mb-1 block text-xs font-semibold text-slate-700">URL da foto principal (opcional)</span>
+              <input
+                type="url"
+                value={camposAirbnb.image}
+                onChange={(evento) => atualizarCampoAirbnb('image', evento.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#155E75]"
+              />
+            </label>
+            <label>
+              <span className="mb-1 block text-xs font-semibold text-slate-700">Cidade</span>
+              <input
+                required
+                maxLength={100}
+                value={camposAirbnb.city}
+                onChange={(evento) => atualizarCampoAirbnb('city', evento.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#155E75]"
+              />
+            </label>
+            <label>
+              <span className="mb-1 block text-xs font-semibold text-slate-700">Estado (UF, opcional)</span>
+              <input
+                maxLength={2}
+                value={camposAirbnb.state}
+                onChange={(evento) => atualizarCampoAirbnb('state', evento.target.value.toUpperCase())}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm uppercase outline-none focus:border-[#155E75]"
+              />
+            </label>
+            <label>
+              <span className="mb-1 block text-xs font-semibold text-slate-700">Bairro (opcional)</span>
+              <input
+                maxLength={100}
+                value={camposAirbnb.neighborhood}
+                onChange={(evento) => atualizarCampoAirbnb('neighborhood', evento.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#155E75]"
+              />
+            </label>
+            <label>
+              <span className="mb-1 block text-xs font-semibold text-slate-700">Diária (R$)</span>
+              <input
+                required
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={camposAirbnb.pricePerNight}
+                onChange={(evento) => atualizarCampoAirbnb('pricePerNight', evento.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#155E75]"
+              />
+            </label>
+            <label>
+              <span className="mb-1 block text-xs font-semibold text-slate-700">Taxa de limpeza (R$)</span>
+              <input
+                required
+                type="number"
+                min="0"
+                step="0.01"
+                value={camposAirbnb.cleaningFee}
+                onChange={(evento) => atualizarCampoAirbnb('cleaningFee', evento.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#155E75]"
+              />
+            </label>
+            {([
+              ['guests', 'Hóspedes', 1],
+              ['bedrooms', 'Quartos', 0],
+              ['beds', 'Camas', 0],
+              ['bathrooms', 'Banheiros', 0],
+            ] as const).map(([campo, rotulo, minimo]) => (
+              <label key={campo}>
+                <span className="mb-1 block text-xs font-semibold text-slate-700">{rotulo}</span>
+                <input
+                  required
+                  type="number"
+                  min={minimo}
+                  step="1"
+                  value={camposAirbnb[campo]}
+                  onChange={(evento) => atualizarCampoAirbnb(campo, evento.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#155E75]"
+                />
+              </label>
+            ))}
+          </div>
+
+          {camposAirbnb.image && (
+            <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
+              <Image
+                src={camposAirbnb.image}
+                alt="Prévia da foto principal"
+                width={96}
+                height={64}
+                unoptimized
+                className="h-16 w-24 rounded-lg object-cover"
+              />
+              <span className="text-xs text-slate-600">Prévia da foto principal</span>
+            </div>
+          )}
+
+          <label className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+            <input
+              required
+              type="checkbox"
+              checked={autorizacaoAirbnb}
+              onChange={(evento) => setAutorizacaoAirbnb(evento.target.checked)}
+              className="mt-0.5 accent-[#155E75]"
+            />
+            <span>
+              Confirmo que tenho autorização do anfitrião para reutilizar o texto e as fotos informados e publicar
+              este anúncio no GoFérias.
+            </span>
+          </label>
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs text-slate-500">
+              O rascunho ficará na conta administradora até ser revisado e transferido ao anfitrião.
+            </p>
+            <button
+              type="submit"
+              disabled={salvandoAirbnb || buscandoAirbnb}
+              className="rounded-xl bg-[#E87722] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#c96318] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {salvandoAirbnb ? 'Salvando...' : 'Salvar como rascunho'}
+            </button>
+          </div>
+        </form>
+      </section>
 
       <div className="mb-6 flex gap-2 border-b border-slate-200">
         <button
