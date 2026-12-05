@@ -37,7 +37,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   return [
     {
-      url: `${DOMINIO}/`,
+      url: DOMINIO,
       changeFrequency: 'daily',
       priority: 1,
     },

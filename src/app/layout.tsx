@@ -14,6 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://www.goferias.com.br'),
   title: 'GoFérias | Aluguel por Temporada Direto com o Anfitrião',
   description: 'Reserve casas e apartamentos de férias sem taxas abusivas de intermediação.',
 };

@@ -3,7 +3,8 @@ import { cache } from 'react';
 import type { Metadata } from 'next';
 import { supabase } from '@/lib/supabase';
 import ConteudoImovel from './ConteudoImovel';
-import ComodidadesImovel, { extrairComodidadesDaDescricao } from './ComodidadesImovel';
+
+const DOMINIO = 'https://www.goferias.com.br';
 
 type ImovelSeo = {
   id: string;
@@ -35,56 +36,104 @@ const buscarImovelSeo = cache(async (id: string): Promise<ImovelSeo | null> => {
 });
 
 function obterFotoPrincipal(imovel: ImovelSeo): string | undefined {
-  if (Array.isArray(imovel.images)) {
-    const primeiraFoto = imovel.images.find(
-      (foto): foto is string => typeof foto === 'string' && foto.length > 0
-    );
-    if (primeiraFoto) return primeiraFoto;
+  const fotos = [
+    ...(Array.isArray(imovel.images) ? imovel.images : []),
+    imovel.image_url,
+  ];
+
+  for (const foto of fotos) {
+    if (typeof foto !== 'string' || !foto.trim()) continue;
+    try {
+      const url = new URL(foto.trim());
+      const host = url.hostname.toLowerCase();
+      if (
+        url.protocol === 'https:' &&
+        host &&
+        host !== 'localhost' &&
+        !host.endsWith('.localhost') &&
+        !host.endsWith('.local') &&
+        !url.username &&
+        !url.password
+      ) {
+        return url.toString();
+      }
+    } catch {
+      continue;
+    }
   }
-  return imovel.image_url || undefined;
+  return undefined;
 }
 
 function obterTitulo(imovel: ImovelSeo): string {
-  return imovel.title || `Imóvel para temporada em ${imovel.city || imovel.neighborhood || imovel.location || 'destaque'}`;
+  return imovel.title?.trim() || `Imóvel para temporada em ${imovel.city || imovel.neighborhood || imovel.location || 'destaque'}`;
 }
 
 function obterDescricao(imovel: ImovelSeo): string {
-  const destino = [imovel.neighborhood, imovel.city || imovel.location].filter(Boolean).join(', ');
   const diaria = Number(imovel.price_per_night);
-  const resumo = imovel.description?.replace(/\s+/g, ' ').trim()
+  const resumo = imovel.description
+    ?.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/\s+/g, ' ')
+    .trim()
     || (Number.isFinite(diaria) && diaria > 0
       ? `Diárias a partir de ${diaria.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}.`
       : 'Veja fotos, valores e disponibilidade deste imóvel para temporada no GoFérias.');
-  if (!destino || resumo.toLocaleLowerCase('pt-BR').includes(destino.toLocaleLowerCase('pt-BR'))) {
-    return resumo.slice(0, 200);
-  }
+  return resumo.slice(0, 155);
+}
 
-  const sufixo = ` Localização: ${destino}.`;
-  return `${resumo.slice(0, Math.max(0, 200 - sufixo.length)).trimEnd()}${sufixo}`;
+function obterDestino(imovel: ImovelSeo): string {
+  return imovel.city?.trim() || imovel.neighborhood?.trim() || imovel.location?.trim() || 'Brasil';
+}
+
+function obterMetadataFallback(id: string): Metadata {
+  const title = 'Imóvel para temporada | GoFérias';
+  const description = 'Encontre imóveis para temporada e reserve sua próxima viagem pelo GoFérias.';
+  return {
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      url: `${DOMINIO}/imovel/${encodeURIComponent(id)}`,
+      siteName: 'GoFérias',
+      type: 'website',
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+    },
+  };
 }
 
 export async function generateMetadata({
   params,
 }: PaginaDetalhesImovelProps): Promise<Metadata> {
   const { id } = await params;
-  const imovel = await buscarImovelSeo(id);
+  let imovel: ImovelSeo | null;
+  try {
+    imovel = await buscarImovelSeo(id);
+  } catch (error) {
+    console.error(`Erro ao buscar imóvel ${id} para metadados:`, error);
+    return obterMetadataFallback(id);
+  }
 
   if (!imovel) {
-    return {
-      title: 'Imóvel não encontrado | GoFérias',
-      description: 'Este imóvel não está disponível no GoFérias.',
-    };
+    return obterMetadataFallback(id);
   }
 
   const tituloImovel = obterTitulo(imovel);
-  const destino = imovel.city || imovel.neighborhood || imovel.location;
-  const tituloComDestino = destino &&
-    !tituloImovel.toLocaleLowerCase('pt-BR').includes(destino.toLocaleLowerCase('pt-BR'))
-    ? `${tituloImovel} em ${destino}`
-    : tituloImovel;
-  const title = `${tituloComDestino} | GoFérias`;
+  const destino = obterDestino(imovel);
+  const diaria = Number(imovel.price_per_night);
+  const valorFormatado = Number.isFinite(diaria) && diaria > 0
+    ? diaria.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : 'consulte valores';
+  const title = `${tituloImovel} em ${destino} — Diárias a partir de R$ ${valorFormatado} | GoFérias`;
   const description = obterDescricao(imovel);
   const foto = obterFotoPrincipal(imovel);
+  const url = `${DOMINIO}/imovel/${encodeURIComponent(id)}`;
 
   return {
     title,
@@ -92,11 +141,13 @@ export async function generateMetadata({
     openGraph: {
       title,
       description,
+      url,
+      siteName: 'GoFérias',
       type: 'website',
-      ...(foto ? { images: [{ url: foto, alt: obterTitulo(imovel) }] } : {}),
+      ...(foto ? { images: [{ url: foto, width: 1200, height: 630, alt: tituloImovel }] } : {}),
     },
     twitter: {
-      card: foto ? 'summary_large_image' : 'summary',
+      card: 'summary_large_image',
       title,
       description,
       ...(foto ? { images: [foto] } : {}),
@@ -131,7 +182,12 @@ function EsqueletoImovel() {
 
 async function PaginaImovelDinamica({ params, searchParams }: PaginaDetalhesImovelProps) {
   const [{ id }, busca] = await Promise.all([params, searchParams]);
-  const imovel = await buscarImovelSeo(id);
+  let imovel: ImovelSeo | null = null;
+  try {
+    imovel = await buscarImovelSeo(id);
+  } catch (error) {
+    console.error(`Erro ao buscar imóvel ${id} para dados estruturados:`, error);
+  }
   const precoDiaria = imovel?.price_per_night == null
     ? Number.NaN
     : Number(imovel.price_per_night);
