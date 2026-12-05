@@ -178,6 +178,7 @@ export default function AreaAnfitriao() {
   const [emailsHospedes, setEmailsHospedes] = useState<Record<string, string>>({});
   const [abaAtiva, setAbaAtiva] = useState<AbaPainel>('visao-geral');
   const [carregandoDados, setCarregandoDados] = useState(true);
+  const [verificandoSessao, setVerificandoSessao] = useState(true);
   const [carregandoImportacao, setCarregandoImportacao] = useState(false);
   const [erroDados, setErroDados] = useState('');
   const [solicitacaoAtualizacao, setSolicitacaoAtualizacao] = useState(0);
@@ -211,15 +212,18 @@ export default function AreaAnfitriao() {
 
     const carregarDadosUsuario = async () => {
       try {
-        const { data: { user }, error: erroUsuario } = await supabase.auth.getUser();
-        if (erroUsuario) throw erroUsuario;
+        const { data: { session }, error: erroSessao } = await supabase.auth.getSession();
+        if (erroSessao) throw erroSessao;
         if (!ativo) return;
-        if (!user) {
-          router.push('/');
+        if (!session?.user) {
+          setUserId(null);
+          router.replace('/login?redirect=/anfitriao');
           return;
         }
 
+        const { user } = session;
         setUserId(user.id);
+        setVerificandoSessao(false);
         const nomeDoPerfil =
           typeof user.user_metadata?.full_name === 'string'
             ? user.user_metadata.full_name
@@ -288,7 +292,10 @@ export default function AreaAnfitriao() {
         console.error('Erro ao carregar painel do anfitrião:', error);
         setErroDados('Não foi possível carregar seus anúncios e reservas. Tente novamente.');
       } finally {
-        if (ativo) setCarregandoDados(false);
+        if (ativo) {
+          setVerificandoSessao(false);
+          setCarregandoDados(false);
+        }
       }
     };
 
@@ -313,6 +320,7 @@ export default function AreaAnfitriao() {
   }, []);
 
   const recarregarDadosUsuario = () => {
+    setVerificandoSessao(true);
     setCarregandoDados(true);
     setErroDados('');
     setReservas([]);
@@ -812,6 +820,10 @@ export default function AreaAnfitriao() {
     { id: 'reservas', label: 'Reservas' },
     { id: 'assinatura', label: 'Assinatura' },
   ];
+
+  if (verificandoSessao || !userId) {
+    return <div className="p-8 text-center">Verificando acesso...</div>;
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 font-sans text-slate-900">

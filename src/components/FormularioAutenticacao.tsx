@@ -30,7 +30,13 @@ export default function FormularioAutenticacao({
 
   const concluir = (tipo: TipoUsuario) => {
     if (redirecionarAposAutenticar) {
-      router.replace(tipo === 'host' ? '/anfitriao' : '/marketplace');
+      const redirectSolicitado = new URLSearchParams(window.location.search).get('redirect');
+      const destino = redirectSolicitado === '/anfitriao'
+        ? redirectSolicitado
+        : tipo === 'host'
+          ? '/anfitriao'
+          : '/marketplace';
+      router.replace(destino);
       return;
     }
     aoAutenticar?.();
