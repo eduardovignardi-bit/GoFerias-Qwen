@@ -314,7 +314,7 @@ export default function Vitrine() {
               Aluguel de temporada direto com o anfitrião
             </h1>
             <p className="mt-5 max-w-xl text-base leading-7 text-gray-600 sm:text-lg">
-              Reserve em Santa Catarina com transparência e zero taxa de intermediação para o hóspede.
+              Reserve em todo o Brasil com transparência e zero taxa de intermediação para o hóspede.
             </p>
 
             <form onSubmit={buscar} className="mt-8 grid gap-3 rounded-3xl border border-gray-100 bg-white p-4 shadow-xl sm:grid-cols-2 lg:grid-cols-4 lg:rounded-full lg:p-2">

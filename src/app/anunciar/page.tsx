@@ -4,8 +4,8 @@ import LogoGoFerias from '@/components/LogoGoFerias';
 import { PROPERTY_MONTHLY_PRICE } from '@/lib/billing';
 
 export const metadata: Metadata = {
-  title: 'Anuncie seu imóvel | GoFérias',
-  description: 'Escolha o plano ideal para anunciar seu imóvel no GoFérias.',
+  title: 'Anuncie seu imóvel em todo o Brasil | GoFérias',
+  description: 'Anuncie seu imóvel em qualquer região do Brasil com os planos transparentes do GoFérias.',
 };
 
 export default function AnunciarPage() {
@@ -29,10 +29,10 @@ export default function AnunciarPage() {
             Para anfitriões
           </p>
           <h1 className="mx-auto mt-3 max-w-3xl text-3xl font-extrabold tracking-tight text-[#123c49] sm:text-5xl">
-            Anuncie seu imóvel no GoFérias
+            Anuncie seu imóvel em todo o Brasil
           </h1>
           <p className="mx-auto mt-4 max-w-2xl text-base leading-7 text-slate-600">
-            Escolha uma modalidade por imóvel. Você paga comissão apenas quando alugar ou uma mensalidade fixa sem comissão.
+            Publique em qualquer região do país e escolha uma modalidade por imóvel: comissão apenas quando alugar ou mensalidade fixa sem comissão.
           </p>
 
           <div className="mt-10 grid gap-5 text-left md:grid-cols-2">
