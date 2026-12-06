@@ -66,6 +66,16 @@ export default function AnunciarPage() {
           >
             Anunciar meu imóvel agora
           </Link>
+          <p className="mt-4 text-sm text-slate-500">
+            Antes de ativar um imóvel, leia os{' '}
+            <Link
+              href="/institucional/termos-anfitriao"
+              className="font-semibold text-[#155E75] underline underline-offset-2 hover:text-[#104b5e]"
+            >
+              Termos do Anfitrião
+            </Link>
+            .
+          </p>
         </section>
       </div>
     </main>

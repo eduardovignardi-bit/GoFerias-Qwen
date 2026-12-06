@@ -22,7 +22,13 @@ async function lerResposta(resposta: Response) {
 export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
   const [mostrarPlanos, setMostrarPlanos] = useState(false);
   const [gerando, setGerando] = useState(false);
+  const [aceitouTermos, setAceitouTermos] = useState(false);
   const [erro, setErro] = useState('');
+
+  const fecharPlanos = () => {
+    setMostrarPlanos(false);
+    setAceitouTermos(false);
+  };
 
   const obterSessao = async () => {
     const { data: { session }, error } = await supabase.auth.getSession();
@@ -32,6 +38,11 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
   };
 
   const handlePlanoMensal = async () => {
+    if (!aceitouTermos) {
+      setErro('Leia e aceite o Termo de Adesão do Anfitrião para continuar.');
+      return;
+    }
+
     setErro('');
     setGerando(true);
     try {
@@ -42,7 +53,7 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ propertyId: imovel.id }),
+        body: JSON.stringify({ propertyId: imovel.id, aceitouTermos: true }),
       });
       const dados = await lerResposta(resposta);
       if (!resposta.ok) throw new Error(dados.error || 'Erro ao iniciar o pagamento.');
@@ -57,6 +68,11 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
   };
 
   const handlePlanoParceiro = async () => {
+    if (!aceitouTermos) {
+      setErro('Leia e aceite o Termo de Adesão do Anfitrião para continuar.');
+      return;
+    }
+
     setErro('');
     setGerando(true);
     try {
@@ -67,11 +83,11 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ propertyId: imovel.id }),
+        body: JSON.stringify({ propertyId: imovel.id, aceitouTermos: true }),
       });
       const dados = await lerResposta(resposta);
       if (!resposta.ok) throw new Error(dados.error || 'Não foi possível ativar o plano parceiro.');
-      setMostrarPlanos(false);
+      fecharPlanos();
       onActivated?.();
     } catch (error) {
       console.error('Erro ao ativar plano parceiro:', error);
@@ -88,6 +104,7 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
         onClick={(event) => {
           event.stopPropagation();
           setErro('');
+          setAceitouTermos(false);
           setMostrarPlanos(true);
         }}
         className="rounded-lg bg-[#E87722] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#d16617]"
@@ -100,14 +117,14 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
           className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
           onClick={(event) => {
             event.stopPropagation();
-            if (event.target === event.currentTarget) setMostrarPlanos(false);
+            if (event.target === event.currentTarget) fecharPlanos();
           }}
         >
           <section
             role="dialog"
             aria-modal="true"
             aria-labelledby="ativar-imovel-titulo"
-            className="w-full max-w-xl rounded-3xl bg-white p-6 shadow-2xl sm:p-8"
+            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl sm:p-8"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4">
@@ -122,7 +139,7 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
               </div>
               <button
                 type="button"
-                onClick={() => setMostrarPlanos(false)}
+                onClick={fecharPlanos}
                 aria-label="Fechar escolha de plano"
                 className="rounded-full px-3 py-1 text-xl text-slate-500 hover:bg-slate-100"
               >
@@ -135,6 +152,31 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
                 {erro}
               </p>
             )}
+
+            <label className="mt-5 flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
+              <input
+                type="checkbox"
+                required
+                checked={aceitouTermos}
+                onChange={(event) => {
+                  setAceitouTermos(event.target.checked);
+                  setErro('');
+                }}
+                className="mt-1 h-4 w-4 shrink-0 accent-[#155E75]"
+              />
+              <span>
+                Li e concordo com o{' '}
+                <a
+                  href="/institucional/termos-anfitriao"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-[#155E75] underline underline-offset-2 hover:text-[#104b5e]"
+                >
+                  Termo de Adesão do Anfitrião
+                </a>
+                .
+              </span>
+            </label>
 
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
               <article className="flex flex-col rounded-2xl border border-slate-200 p-5">
@@ -149,7 +191,7 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
                 <button
                   type="button"
                   onClick={() => void handlePlanoMensal()}
-                  disabled={gerando}
+                  disabled={gerando || !aceitouTermos}
                   className="mt-5 rounded-xl bg-[#155E75] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#104b5e] disabled:cursor-wait disabled:opacity-60"
                 >
                   {gerando ? 'Conectando...' : 'Continuar para pagamento'}
@@ -167,7 +209,7 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
                 <button
                   type="button"
                   onClick={() => void handlePlanoParceiro()}
-                  disabled={gerando}
+                  disabled={gerando || !aceitouTermos}
                   className="mt-5 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white transition hover:bg-emerald-800 disabled:cursor-wait disabled:opacity-60"
                 >
                   {gerando ? 'Ativando...' : 'Ativar plano parceiro'}

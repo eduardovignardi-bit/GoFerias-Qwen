@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
 const NUMERO_WHATSAPP_SUPORTE = '5548991497313';
@@ -276,6 +277,12 @@ export default function Footer() {
               <button type="button" onClick={() => abrirDocumento('cancelamento')} className="text-slate-200 underline-offset-4 hover:text-white hover:underline">
                 Política de Cancelamento
               </button>
+              <Link
+                href="/institucional/termos-anfitriao"
+                className="text-slate-200 underline-offset-4 hover:text-white hover:underline"
+              >
+                Termos do Anfitrião
+              </Link>
               <a
                 className="mt-2 inline-flex items-center justify-center rounded-full bg-[#E87722] px-4 py-2.5 font-bold text-white transition hover:bg-[#d16617]"
                 href={URL_WHATSAPP_SUPORTE}

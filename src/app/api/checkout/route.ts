@@ -70,6 +70,12 @@ export async function POST(request: Request) {
     if (!propertyId) {
       return NextResponse.json({ error: 'Informe o imóvel que deseja ativar.' }, { status: 400 });
     }
+    if (body?.aceitouTermos !== true) {
+      return NextResponse.json(
+        { error: 'É necessário aceitar o Termo de Adesão do Anfitrião para continuar.' },
+        { status: 400 }
+      );
+    }
 
     const accessToken = process.env.MP_ACCESS_TOKEN?.trim();
     if (!accessToken) {
