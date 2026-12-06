@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -10,6 +10,13 @@ export default function MinhasViagens() {
   const router = useRouter();
   const [viagens, setViagens] = useState<any[]>([]);
   const [carregando, setCarregando] = useState(true);
+  const [avaliacoesEnviadas, setAvaliacoesEnviadas] = useState<Set<string>>(new Set());
+  const [reservaAvaliando, setReservaAvaliando] = useState<{ id: string; titulo: string } | null>(null);
+  const [notaAvaliacao, setNotaAvaliacao] = useState(5);
+  const [comentarioAvaliacao, setComentarioAvaliacao] = useState('');
+  const [enviandoAvaliacao, setEnviandoAvaliacao] = useState(false);
+  const [erroAvaliacao, setErroAvaliacao] = useState('');
+  const [mensagemAvaliacao, setMensagemAvaliacao] = useState('');
   const [pagandoId, setPagandoId] = useState<string | null>(null);
   const [erroPagamento, setErroPagamento] = useState('');
   const [solicitada, setSolicitada] = useState(false);
@@ -90,11 +97,74 @@ export default function MinhasViagens() {
         .order('check_in', { ascending: true });
 
       if (error) throw error;
-      if (data) setViagens(data);
+      const listaViagens = data || [];
+      setViagens(listaViagens);
+
+      const bookingIds = listaViagens.map((reserva) => reserva.id).filter(Boolean);
+      if (bookingIds.length === 0) {
+        setAvaliacoesEnviadas(new Set());
+        return;
+      }
+
+      const { data: reviews, error: erroReviews } = await supabase
+        .from('reviews')
+        .select('booking_id')
+        .in('booking_id', bookingIds);
+
+      if (erroReviews) {
+        console.error('Erro ao verificar avaliações existentes:', erroReviews);
+        setAvaliacoesEnviadas(new Set());
+      } else {
+        setAvaliacoesEnviadas(new Set((reviews || []).map((review) => review.booking_id)));
+      }
     } catch (err) {
       console.error('Erro ao carregar viagens:', err);
     } finally {
       setCarregando(false);
+    }
+  };
+
+  const enviarAvaliacao = async (evento: FormEvent<HTMLFormElement>) => {
+    evento.preventDefault();
+    if (!reservaAvaliando || enviandoAvaliacao) return;
+
+    setEnviandoAvaliacao(true);
+    setErroAvaliacao('');
+    try {
+      const { data: { session }, error: erroSessao } = await supabase.auth.getSession();
+      if (erroSessao) throw erroSessao;
+      if (!session) throw new Error('Sua sessão expirou. Entre novamente para avaliar a estadia.');
+
+      const resposta = await fetch('/api/reviews', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          bookingId: reservaAvaliando.id,
+          rating: notaAvaliacao,
+          comment: comentarioAvaliacao,
+        }),
+      });
+      const dados: unknown = await resposta.json().catch(() => null);
+      if (!resposta.ok) {
+        const erro =
+          typeof dados === 'object' && dados !== null && 'error' in dados && typeof dados.error === 'string'
+            ? dados.error
+            : 'Não foi possível enviar a avaliação.';
+        throw new Error(erro);
+      }
+
+      setAvaliacoesEnviadas((atuais) => new Set(atuais).add(reservaAvaliando.id));
+      setMensagemAvaliacao('Obrigado! Sua avaliação foi enviada.');
+      setReservaAvaliando(null);
+      setNotaAvaliacao(5);
+      setComentarioAvaliacao('');
+    } catch (error) {
+      setErroAvaliacao(error instanceof Error ? error.message : 'Não foi possível enviar a avaliação.');
+    } finally {
+      setEnviandoAvaliacao(false);
     }
   };
 
@@ -196,6 +266,11 @@ export default function MinhasViagens() {
             {erroPagamento}
           </div>
         )}
+        {mensagemAvaliacao && (
+          <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800" role="status">
+            {mensagemAvaliacao}
+          </div>
+        )}
         <h1 className="text-3xl font-bold tracking-tight text-[#155E75] mb-2">Viagens</h1>
         <p className="text-sm text-gray-500 mb-8">Acompanhe suas solicitações, liberações de pagamento e reservas confirmadas.</p>
 
@@ -226,6 +301,10 @@ export default function MinhasViagens() {
               const s = (reserva.status || '').toLowerCase();
               const podePagar = s === 'approved';
               const jaPago = s === 'confirmed' || s === 'paid';
+              const agora = new Date();
+              const hojeLocal = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}-${String(agora.getDate()).padStart(2, '0')}`;
+              const checkoutPassado = String(reserva.check_out).slice(0, 10) < hojeLocal;
+              const podeAvaliar = jaPago && checkoutPassado && !avaliacoesEnviadas.has(reserva.id);
 
               return (
                 <div
@@ -266,6 +345,23 @@ export default function MinhasViagens() {
                           <strong>Endereço completo:</strong> {imovel.street}, {imovel.street_number || 'S/N'} - {imovel.neighborhood}
                         </p>
                       )}
+
+                      {podeAvaliar ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setErroAvaliacao('');
+                            setNotaAvaliacao(5);
+                            setComentarioAvaliacao('');
+                            setReservaAvaliando({ id: reserva.id, titulo: imovel.title || 'sua estadia' });
+                          }}
+                          className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-900 transition hover:bg-amber-100"
+                        >
+                          Avaliar estadia
+                        </button>
+                      ) : jaPago && checkoutPassado && avaliacoesEnviadas.has(reserva.id) ? (
+                        <p className="mt-4 text-xs font-semibold text-emerald-700">Avaliação enviada</p>
+                      ) : null}
 
                       {podePagar && (
                         <div className="mt-4">
@@ -353,6 +449,80 @@ export default function MinhasViagens() {
                   className="rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
                 >
                   Ir para o pagamento
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+        {reservaAvaliando && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+            <form
+              onSubmit={(evento) => void enviarAvaliacao(evento)}
+              className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900">Avaliar estadia</h2>
+                  <p className="mt-1 text-sm text-slate-600">{reservaAvaliando.titulo}</p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Fechar avaliação"
+                  onClick={() => setReservaAvaliando(null)}
+                  className="rounded-full px-3 py-1 text-xl text-slate-500 hover:bg-slate-100"
+                >
+                  ×
+                </button>
+              </div>
+
+              <fieldset className="mt-5">
+                <legend className="text-sm font-semibold text-slate-700">Sua nota</legend>
+                <div className="mt-2 flex gap-1" role="radiogroup" aria-label="Nota da estadia">
+                  {[1, 2, 3, 4, 5].map((nota) => (
+                    <button
+                      key={nota}
+                      type="button"
+                      role="radio"
+                      aria-checked={notaAvaliacao === nota}
+                      aria-label={`${nota} ${nota === 1 ? 'estrela' : 'estrelas'}`}
+                      onClick={() => setNotaAvaliacao(nota)}
+                      className={`text-3xl transition ${nota <= notaAvaliacao ? 'text-amber-400' : 'text-slate-300'}`}
+                    >
+                      ★
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+
+              <label className="mt-5 block">
+                <span className="mb-1.5 block text-sm font-semibold text-slate-700">Comentário (opcional)</span>
+                <textarea
+                  rows={4}
+                  maxLength={2000}
+                  value={comentarioAvaliacao}
+                  onChange={(evento) => setComentarioAvaliacao(evento.target.value)}
+                  placeholder="Conte como foi sua experiência."
+                  className="w-full resize-y rounded-xl border border-slate-300 px-3.5 py-3 text-sm outline-none focus:border-[#155E75] focus:ring-2 focus:ring-[#155E75]/10"
+                />
+              </label>
+
+              {erroAvaliacao && <p className="mt-3 text-sm text-rose-700" role="alert">{erroAvaliacao}</p>}
+
+              <div className="mt-5 flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={enviandoAvaliacao}
+                  onClick={() => setReservaAvaliando(null)}
+                  className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={enviandoAvaliacao}
+                  className="rounded-xl bg-[#155E75] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#104b5e] disabled:cursor-wait disabled:opacity-60"
+                >
+                  {enviandoAvaliacao ? 'Enviando...' : 'Enviar avaliação'}
                 </button>
               </div>
             </form>

@@ -37,6 +37,14 @@ type ResultadoImovel = {
   erro: string | null;
 };
 
+type AvaliacaoImovel = {
+  id: string;
+  guest_name: string;
+  rating: number;
+  comment: string | null;
+  created_at: string;
+};
+
 type Coordenadas = {
   lat: number;
   lon: number;
@@ -77,6 +85,11 @@ export default function ConteudoImovel({
   const [coords, setCoords] = useState<Coordenadas>({ lat: -27.5954, lon: -48.548 });
   const [verTodasFotos, setVerTodasFotos] = useState(false);
   const [tentativa, setTentativa] = useState(0);
+  const [resultadoAvaliacoes, setResultadoAvaliacoes] = useState<{
+    propertyId: string;
+    avaliacoes: AvaliacaoImovel[];
+    erro: boolean;
+  } | null>(null);
 
   useEffect(() => {
     let ativo = true;
@@ -118,6 +131,11 @@ export default function ConteudoImovel({
 
   const carregando = resultado?.id !== imovelId || resultado.tentativa !== tentativa;
   const imovel = carregando ? null : resultado?.imovel || null;
+  const carregandoAvaliacoes = resultadoAvaliacoes?.propertyId !== imovelId;
+  const erroAvaliacoes =
+    resultadoAvaliacoes?.propertyId === imovelId && resultadoAvaliacoes.erro;
+  const avaliacoes =
+    resultadoAvaliacoes?.propertyId === imovelId ? resultadoAvaliacoes.avaliacoes : [];
 
   useEffect(() => {
     if (!imovel) return;
@@ -153,6 +171,37 @@ export default function ConteudoImovel({
       ativo = false;
     };
   }, [imovel]);
+
+  useEffect(() => {
+    let ativo = true;
+
+    const buscarAvaliacoes = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('reviews')
+          .select('id, guest_name, rating, comment, created_at')
+          .eq('property_id', imovelId)
+          .order('created_at', { ascending: false });
+
+        if (error) throw error;
+        if (ativo) {
+          setResultadoAvaliacoes({
+            propertyId: imovelId,
+            avaliacoes: (data || []) as AvaliacaoImovel[],
+            erro: false,
+          });
+        }
+      } catch (error) {
+        console.error('Erro ao carregar avaliações do imóvel:', error);
+        if (ativo) setResultadoAvaliacoes({ propertyId: imovelId, avaliacoes: [], erro: true });
+      }
+    };
+
+    void buscarAvaliacoes();
+    return () => {
+      ativo = false;
+    };
+  }, [imovelId]);
 
   if (carregando) {
     return (
@@ -204,6 +253,10 @@ export default function ConteudoImovel({
       : imovel.image_url
         ? [imovel.image_url]
         : [];
+  const mediaAvaliacoes =
+    avaliacoes.length > 0
+      ? avaliacoes.reduce((total, avaliacao) => total + Number(avaliacao.rating), 0) / avaliacoes.length
+      : 0;
 
   const bbox = [
     coords.lon - 0.015,
@@ -237,16 +290,29 @@ export default function ConteudoImovel({
           {imovel.neighborhood ? `${imovel.neighborhood}, ` : ''}
           {imovel.location} {imovel.cep ? `· CEP ${imovel.cep}` : ''}
         </p>
-        <span className="mb-6 inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
-          <span aria-hidden="true">✓</span>
-          Imóvel Verificado · Atendimento Direto
-        </span>
-        {imovel.instant_book === true && (
-          <span className="mb-6 ml-2 inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
-            <span aria-hidden="true">⚡</span>
-            Reserva Instantânea
+        <div className="mb-6 flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
+            <span aria-hidden="true">✓</span>
+            Imóvel Verificado · Atendimento Direto
           </span>
-        )}
+          {imovel.instant_book === true && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
+              <span aria-hidden="true">⚡</span>
+              Reserva Instantânea
+            </span>
+          )}
+          {!carregandoAvaliacoes && !erroAvaliacoes && avaliacoes.length > 0 ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800">
+              <span className="text-amber-500" aria-hidden="true">★</span>
+              {mediaAvaliacoes.toFixed(1).replace('.', ',')} · {avaliacoes.length}{' '}
+              {avaliacoes.length === 1 ? 'avaliação' : 'avaliações'}
+            </span>
+          ) : !carregandoAvaliacoes && !erroAvaliacoes ? (
+            <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-600">
+              Novo no GoFérias · Reserva protegida
+            </span>
+          ) : null}
+        </div>
 
         {fotos.length > 0 && (
           <div className="relative mb-10 grid h-[320px] grid-cols-1 gap-2 overflow-hidden rounded-2xl bg-gray-100 sm:h-[420px] md:grid-cols-4">
@@ -316,6 +382,36 @@ export default function ConteudoImovel({
                 />
               </div>
             </section>
+
+            {avaliacoes.length > 0 && (
+              <section aria-labelledby="avaliacoes-titulo" className="border-t border-gray-200 pt-8">
+                <h2 id="avaliacoes-titulo" className="mb-5 text-lg font-semibold">
+                  Avaliações de quem já se hospedou
+                </h2>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {avaliacoes.map((avaliacao) => (
+                    <article key={avaliacao.id} className="rounded-2xl border border-slate-200 bg-white p-5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <h3 className="text-sm font-bold text-slate-900">{avaliacao.guest_name || 'Hóspede'}</h3>
+                          <p className="mt-1 text-xs text-slate-500">
+                            {new Date(avaliacao.created_at).toLocaleDateString('pt-BR')}
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-sm font-bold text-amber-600" aria-label={`${avaliacao.rating} de 5 estrelas`}>
+                          ★ {avaliacao.rating}
+                        </span>
+                      </div>
+                      {avaliacao.comment && (
+                        <p className="mt-4 whitespace-pre-line text-sm leading-6 text-slate-700">
+                          {avaliacao.comment}
+                        </p>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
 
           <div>
