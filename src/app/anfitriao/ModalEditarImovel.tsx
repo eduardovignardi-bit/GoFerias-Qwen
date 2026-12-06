@@ -196,102 +196,104 @@ export default function ModalEditarImovel({
   const [sincronizandoIcal, setSincronizandoIcal] = useState(false);
   const [statusIcal, setStatusIcal] = useState('');
   const [erro, setErro] = useState('');
-    const [precificacao, setPrecificacao] = useState<DadosPrecificacao | null>(null);
+  const [precificacao, setPrecificacao] = useState<DadosPrecificacao | null>(null);
   const [buscandoPreco, setBuscandoPreco] = useState(false);
-    const [tarifasSazonais, setTarifasSazonais] = useState<TarifaSazonalFormulario[]>([]);
-    const [carregandoTarifas, setCarregandoTarifas] = useState(true);
-    const [novaTarifa, setNovaTarifa] = useState(TARIFA_VAZIA);
-    const [anoFeriados, setAnoFeriados] = useState(new Date().getFullYear());
-    const [salvandoTarifa, setSalvandoTarifa] = useState(false);
-    const [tarifaEmEdicao, setTarifaEmEdicao] = useState<string | null>(null);
-    const [tarifaEmRemocao, setTarifaEmRemocao] = useState<string | null>(null);
+  const [tarifasSazonais, setTarifasSazonais] = useState<TarifaSazonalFormulario[]>([]);
+  const [carregandoTarifas, setCarregandoTarifas] = useState(true);
+  const [novaTarifa, setNovaTarifa] = useState(TARIFA_VAZIA);
+  const [anoFeriados, setAnoFeriados] = useState(new Date().getFullYear());
+  const [salvandoTarifa, setSalvandoTarifa] = useState(false);
+  const [tarifaEmEdicao, setTarifaEmEdicao] = useState<string | null>(null);
+  const [tarifaEmRemocao, setTarifaEmRemocao] = useState<string | null>(null);
 
-    useEffect(() => {
-      let ativo = true;
-      const carregarTarifas = async () => {
-        setCarregandoTarifas(true);
-        const { data, error } = await supabase
-          .from('property_seasonal_rates')
-          .select('id, label, start_date, end_date, nightly_price')
-          .eq('property_id', imovel.id)
-          .order('start_date', { ascending: true });
-        if (!ativo) return;
-        if (error) {
-          console.error('Erro ao carregar tarifas sazonais:', error);
-          setErro('Não foi possível carregar as tarifas por data.');
-        } else {
-          setTarifasSazonais((data || []).map((tarifa) => ({
-            id: String(tarifa.id),
-            label: String(tarifa.label || ''),
-            start_date: String(tarifa.start_date),
-            end_date: String(tarifa.end_date),
-            nightly_price: String(tarifa.nightly_price),
-          })));
-        }
-        setCarregandoTarifas(false);
-      };
-      void carregarTarifas();
-      return () => {
-        ativo = false;
-      };
-    }, [imovel.id]);
+  useEffect(() => {
+    let ativo = true;
+    const carregarTarifas = async () => {
+      setCarregandoTarifas(true);
+      const { data, error } = await supabase
+        .from('property_seasonal_rates')
+        .select('id, label, start_date, end_date, nightly_price')
+        .eq('property_id', imovel.id)
+        .order('start_date', { ascending: true });
+      if (!ativo) return;
+      if (error) {
+        console.error('Erro ao carregar tarifas sazonais:', error);
+        setErro('Não foi possível carregar as tarifas por data.');
+      } else {
+        setTarifasSazonais((data || []).map((tarifa) => ({
+          id: String(tarifa.id),
+          label: String(tarifa.label || ''),
+          start_date: String(tarifa.start_date),
+          end_date: String(tarifa.end_date),
+          nightly_price: String(tarifa.nightly_price),
+        })));
+      }
+      setCarregandoTarifas(false);
+    };
+    void carregarTarifas();
+    return () => {
+      ativo = false;
+    };
+  }, [imovel.id]);
 
   const consultarPrecoRegiao = async () => {
     setBuscandoPreco(true);
     setPrecificacao(null);
     setErro('');
     try {
-        if (!form.city.trim()) throw new Error('Informe a cidade do imóvel antes de sugerir o preço.');
-        const resp = await fetch('/api/precificacao', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            propertyId: imovel.id,
-            city: form.city.trim(),
-            bedrooms: Number(form.bedrooms),
-            bathrooms: Number(form.bathrooms),
-            precoBase: Number(form.price_per_night),
-          }),
-      });
-        const dados: unknown = await resp.json().catch(() => null);
-        if (!resp.ok) {
-          const mensagem =
-            typeof dados === 'object' && dados !== null && 'error' in dados && typeof dados.error === 'string'
-              ? dados.error
-              : 'Não foi possível sugerir preços para esta cidade.';
-          throw new Error(mensagem);
+      if (!form.city.trim()) {
+        throw new Error('Informe a cidade do imóvel antes de sugerir o preço.');
       }
-        if (
-          typeof dados !== 'object' || dados === null ||
-          !('baseSugerida' in dados) || typeof dados.baseSugerida !== 'number' ||
-          !('fimSemanaSugerido' in dados) || typeof dados.fimSemanaSugerido !== 'number' ||
-          !('feriadoAltaTemporadaSugerido' in dados) || typeof dados.feriadoAltaTemporadaSugerido !== 'number' ||
-          !('comparaveis' in dados) || typeof dados.comparaveis !== 'object' || dados.comparaveis === null
-        ) {
-          throw new Error('A resposta de precificação veio em um formato inválido.');
-        }
-        const comparaveis = dados.comparaveis;
-        if (
-          !('imoveisGoFerias' in comparaveis) || typeof comparaveis.imoveisGoFerias !== 'number' ||
-          !('referenciasAirbnb' in comparaveis) || typeof comparaveis.referenciasAirbnb !== 'number' ||
-          !('total' in comparaveis) || typeof comparaveis.total !== 'number' ||
-          !('metodo' in comparaveis) || typeof comparaveis.metodo !== 'string'
-        ) {
-          throw new Error('A resposta de precificação veio em um formato inválido.');
-        }
-        setPrecificacao({
-          baseSugerida: dados.baseSugerida,
-          fimSemanaSugerido: dados.fimSemanaSugerido,
-          feriadoAltaTemporadaSugerido: dados.feriadoAltaTemporadaSugerido,
-          comparaveis: {
-            imoveisGoFerias: comparaveis.imoveisGoFerias,
-            referenciasAirbnb: comparaveis.referenciasAirbnb,
-            total: comparaveis.total,
-            metodo: comparaveis.metodo,
-          },
-        });
-      } catch (error) {
-        setErro(error instanceof Error ? error.message : 'Erro ao consultar preços comparáveis.');
+      const resposta = await fetch('/api/precificacao', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          propertyId: imovel.id,
+          city: form.city.trim(),
+          bedrooms: Number(form.bedrooms),
+          bathrooms: Number(form.bathrooms),
+          precoBase: Number(form.price_per_night),
+        }),
+      });
+      const dados: unknown = await resposta.json().catch(() => null);
+      if (!resposta.ok) {
+        const mensagem =
+          typeof dados === 'object' && dados !== null && 'error' in dados && typeof dados.error === 'string'
+            ? dados.error
+            : 'Não foi possível sugerir preços para esta cidade.';
+        throw new Error(mensagem);
+      }
+      if (
+        typeof dados !== 'object' || dados === null ||
+        !('baseSugerida' in dados) || typeof dados.baseSugerida !== 'number' ||
+        !('fimSemanaSugerido' in dados) || typeof dados.fimSemanaSugerido !== 'number' ||
+        !('feriadoAltaTemporadaSugerido' in dados) || typeof dados.feriadoAltaTemporadaSugerido !== 'number' ||
+        !('comparaveis' in dados) || typeof dados.comparaveis !== 'object' || dados.comparaveis === null
+      ) {
+        throw new Error('A resposta de precificação veio em um formato inválido.');
+      }
+      const comparaveis = dados.comparaveis;
+      if (
+        !('imoveisGoFerias' in comparaveis) || typeof comparaveis.imoveisGoFerias !== 'number' ||
+        !('referenciasAirbnb' in comparaveis) || typeof comparaveis.referenciasAirbnb !== 'number' ||
+        !('total' in comparaveis) || typeof comparaveis.total !== 'number' ||
+        !('metodo' in comparaveis) || typeof comparaveis.metodo !== 'string'
+      ) {
+        throw new Error('A resposta de precificação veio em um formato inválido.');
+      }
+      setPrecificacao({
+        baseSugerida: dados.baseSugerida,
+        fimSemanaSugerido: dados.fimSemanaSugerido,
+        feriadoAltaTemporadaSugerido: dados.feriadoAltaTemporadaSugerido,
+        comparaveis: {
+          imoveisGoFerias: comparaveis.imoveisGoFerias,
+          referenciasAirbnb: comparaveis.referenciasAirbnb,
+          total: comparaveis.total,
+          metodo: comparaveis.metodo,
+        },
+      });
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : 'Erro ao consultar preços comparáveis.');
     } finally {
       setBuscandoPreco(false);
     }
