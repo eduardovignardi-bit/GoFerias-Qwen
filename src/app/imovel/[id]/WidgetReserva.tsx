@@ -34,6 +34,7 @@ async function notificarReserva(
           Authorization: `Bearer ${accessToken}`,
         },
         body: JSON.stringify({ bookingId, evento: 'nova_solicitacao' }),
+        keepalive: true,
         signal: AbortSignal.timeout(7000),
       });
       const dados: unknown = await resposta.json().catch(() => null);

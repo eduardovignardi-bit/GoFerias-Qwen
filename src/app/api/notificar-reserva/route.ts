@@ -40,6 +40,12 @@ function linkWhatsApp(telefone: string, mensagem: string): string {
   return `https://wa.me/${telefone}?text=${encodeURIComponent(mensagem)}`;
 }
 
+function emailSeguroParaLog(email: string): string {
+  const [usuario, dominio] = email.split('@');
+  if (!usuario || !dominio) return 'inválido';
+  return `${usuario.slice(0, 1)}***@${dominio}`;
+}
+
 function obterUrlBase(): string {
   return (
     process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, '') ||
@@ -65,6 +71,10 @@ async function enviarEmail(
   html: string
 ): Promise<boolean> {
   try {
+    console.log('[Notificar] Enviando para Resend:', {
+      destinatario: emailSeguroParaLog(destinatario),
+      assunto,
+    });
     const resposta = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
@@ -75,13 +85,15 @@ async function enviarEmail(
       signal: AbortSignal.timeout(6000),
     });
 
+    const respostaTexto = await resposta.text();
+    console.log('[Notificar] Resposta HTTP do Resend:', resposta.status, respostaTexto);
     if (!resposta.ok) {
-      console.error('Resend recusou o e-mail de reserva:', resposta.status, await resposta.text());
+      console.error('[Notificar Erro] Resend recusou o e-mail:', resposta.status, respostaTexto);
       return false;
     }
     return true;
   } catch (error) {
-    console.error('Falha ao enviar e-mail de reserva pelo Resend:', error);
+    console.error('[Notificar Erro] Falha no fetch do Resend:', error);
     return false;
   }
 }
@@ -153,10 +165,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  console.log(
-    '[api/notificar-reserva] RESEND_API_KEY configurada:',
-    Boolean(process.env.RESEND_API_KEY?.trim())
-  );
+  console.log('[Notificar] Início da rota POST.');
+  console.log('[Notificar] RESEND_API_KEY configurada:', Boolean(process.env.RESEND_API_KEY?.trim()));
 
   try {
     const body: unknown = await request.json().catch(() => null);
@@ -169,27 +179,33 @@ export async function POST(request: Request) {
     const evento =
       'evento' in body && typeof body.evento === 'string' ? body.evento : '';
     if (!bookingId || !ehEventoNotificacao(evento)) {
+      console.error('[Notificar Erro] bookingId ou evento inválido.');
       return NextResponse.json({ error: 'Informe a reserva e um evento válido.' }, { status: 400 });
     }
+    console.log('[Notificar] Evento recebido:', { evento, bookingId });
 
     const serviceRoleKey =
       process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
+    console.log('[Notificar] SUPABASE_SERVICE_ROLE_KEY configurada:', Boolean(serviceRoleKey));
     const internalToken = request.headers.get('x-internal-notification-token') || '';
     const chamadaInterna = Boolean(serviceRoleKey && internalToken === serviceRoleKey);
 
     let user: Awaited<ReturnType<typeof obterSessao>> = null;
     if (evento === 'pagamento_confirmado') {
       if (!chamadaInterna) {
+        console.error('[Notificar Erro] Evento de pagamento sem autorização interna.');
         return NextResponse.json({ error: 'Notificação de pagamento não autorizada.' }, { status: 401 });
       }
     } else {
       user = await obterSessao(request);
       if (!user) {
+        console.error('[Notificar Erro] Sessão ausente ou inválida.');
         return NextResponse.json({ error: 'Sessão inválida. Entre novamente.' }, { status: 401 });
       }
     }
 
     if (!serviceRoleKey) {
+      console.error('[Notificar Erro] Chave administrativa do Supabase ausente.');
       return NextResponse.json({ notificado: false, aviso: 'Serviço de dados indisponível.' });
     }
 
@@ -201,7 +217,10 @@ export async function POST(request: Request) {
       .maybeSingle();
 
     if (erroReserva) throw erroReserva;
-    if (!reserva) return NextResponse.json({ error: 'Reserva não encontrada.' }, { status: 404 });
+    if (!reserva) {
+      console.error('[Notificar Erro] Reserva não encontrada:', bookingId);
+      return NextResponse.json({ error: 'Reserva não encontrada.' }, { status: 404 });
+    }
 
     const { data: imovel, error: erroImovel } = await supabaseAdmin
       .from('properties')
@@ -209,16 +228,24 @@ export async function POST(request: Request) {
       .eq('id', reserva.property_id)
       .maybeSingle();
     if (erroImovel) throw erroImovel;
-    if (!imovel) return NextResponse.json({ error: 'Imóvel da reserva não encontrado.' }, { status: 404 });
+    if (!imovel) {
+      console.error('[Notificar Erro] Imóvel da reserva não encontrado:', reserva.property_id);
+      return NextResponse.json({ error: 'Imóvel da reserva não encontrado.' }, { status: 404 });
+    }
 
     if (evento === 'nova_solicitacao' && reserva.guest_id !== user?.id) {
+      console.error('[Notificar Erro] Hóspede não é dono da solicitação.');
       return NextResponse.json({ error: 'Você não tem permissão para notificar esta reserva.' }, { status: 403 });
     }
     if (evento === 'reserva_aprovada' && imovel.owner_id !== user?.id) {
+      console.error('[Notificar Erro] Usuário não é anfitrião do imóvel.');
       return NextResponse.json({ error: 'Você não tem permissão para notificar esta reserva.' }, { status: 403 });
     }
 
-    const [resultadoHospede, resultadoPerfil] = await Promise.all([
+    const [resultadoAnfitriao, resultadoHospede, resultadoPerfil] = await Promise.all([
+      imovel.owner_id
+        ? supabaseAdmin.auth.admin.getUserById(imovel.owner_id)
+        : Promise.resolve({ data: { user: null }, error: null }),
       reserva.guest_id
         ? supabaseAdmin.auth.admin.getUserById(reserva.guest_id)
         : Promise.resolve({ data: { user: null }, error: null }),
@@ -227,13 +254,25 @@ export async function POST(request: Request) {
         : Promise.resolve({ data: null, error: null }),
     ]);
 
-    if (resultadoHospede.error) throw resultadoHospede.error;
     if (resultadoPerfil.error) throw resultadoPerfil.error;
 
     const emailAnfitriao =
+      resultadoAnfitriao.data.user?.email?.trim() ||
       (typeof resultadoPerfil.data?.email === 'string' && resultadoPerfil.data.email.trim()) ||
       'eduardovignardi@gmail.com';
     const emailHospede = resultadoHospede.data.user?.email?.trim() || '';
+    if (resultadoAnfitriao.error) {
+      console.error('[Notificar Erro] Não foi possível consultar e-mail do anfitrião em auth.users:', resultadoAnfitriao.error);
+    }
+    if (resultadoHospede.error) {
+      console.error('[Notificar Erro] Não foi possível consultar e-mail do hóspede em auth.users:', resultadoHospede.error);
+    }
+    console.log('[Notificar] Destinatários encontrados:', {
+      anfitriao: emailSeguroParaLog(emailAnfitriao),
+      anfitriaoEncontradoEmAuth: Boolean(resultadoAnfitriao.data.user?.email),
+      hospede: emailHospede ? emailSeguroParaLog(emailHospede) : 'não encontrado',
+      evento,
+    });
     const titulo = String(imovel.title || 'Imóvel GoFérias');
     const checkIn = formatarData(reserva.check_in);
     const checkOut = formatarData(reserva.check_out);
@@ -307,6 +346,7 @@ export async function POST(request: Request) {
 
     const resendKey = process.env.RESEND_API_KEY?.trim();
     if (!resendKey) {
+      console.error('[Notificar Erro] RESEND_API_KEY ausente; e-mail não enviado.');
       return NextResponse.json({ notificado: false, whatsappUrl });
     }
 
@@ -325,9 +365,13 @@ export async function POST(request: Request) {
     }
 
     const resultados = await Promise.all(envios);
+    console.log('[Notificar] Resultado dos envios:', {
+      total: resultados.length,
+      enviados: resultados.filter(Boolean).length,
+    });
     return NextResponse.json({ notificado: resultados.some(Boolean), whatsappUrl });
   } catch (error) {
-    console.error('Erro em /api/notificar-reserva:', error);
+    console.error('[Notificar Erro] Falha inesperada na rota:', error);
     return NextResponse.json({ notificado: false, whatsappUrl: null });
   }
 }
