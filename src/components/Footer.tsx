@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 
 const NUMERO_WHATSAPP_SUPORTE = '5548991497313';
+const CNPJ_EMPRESA =
+  process.env.NEXT_PUBLIC_CNPJ?.trim() || '41.868.650/0001-30';
 const MENSAGEM_WHATSAPP_SUPORTE = encodeURIComponent(
   'Olá! Estou no GoFérias e gostaria de ajuda.'
 );
@@ -287,7 +289,7 @@ export default function Footer() {
         </div>
 
         <div className="border-t border-slate-800 px-4 py-4 text-center text-xs text-slate-400">
-          <span>© {anoAtual} GoFérias · Todos os direitos reservados</span>
+          <span>© {anoAtual} GoFérias · CNPJ: {CNPJ_EMPRESA} · Todos os direitos reservados</span>
         </div>
       </footer>
       {documentoAberto && (
