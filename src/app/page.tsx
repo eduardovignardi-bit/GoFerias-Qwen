@@ -53,7 +53,7 @@ export default function Vitrine() {
   const [avaliacoes, setAvaliacoes] = useState<ReviewNota[]>([]);
   const [resultados, setResultados] = useState<Imovel[] | null>(null);
   const [destino, setDestino] = useState('');
-  const [filtroRapidoAtivo, setFiltroRapidoAtivo] = useState('Todos');
+  const [filtroRapidoAtivo, setFiltroRapidoAtivo] = useState('all');
   const [checkIn, setCheckIn] = useState('');
   const [checkOut, setCheckOut] = useState('');
   const [hospedes, setHospedes] = useState(2);
@@ -62,6 +62,7 @@ export default function Vitrine() {
   const [erro, setErro] = useState('');
   const [mensagem, setMensagem] = useState('');
   const [usuarioAutenticado, setUsuarioAutenticado] = useState(false);
+  const [rotaMinhaConta, setRotaMinhaConta] = useState('/viagens');
   const [modalAutenticacaoAberto, setModalAutenticacaoAberto] = useState(false);
   const [intencaoAutenticacao, setIntencaoAutenticacao] = useState<IntencaoAutenticacao>(null);
 
@@ -110,6 +111,34 @@ export default function Vitrine() {
 
   useEffect(() => {
     let ativo = true;
+    let sequenciaUsuario = 0;
+    const timers: number[] = [];
+
+    const definirUsuario = (userId: string | null) => {
+      const sequenciaAtual = ++sequenciaUsuario;
+      setUsuarioAutenticado(Boolean(userId));
+      setRotaMinhaConta('/viagens');
+
+      if (!userId) return;
+
+      const timer = window.setTimeout(() => {
+        void supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', userId)
+          .maybeSingle()
+          .then(({ data, error }) => {
+            if (!ativo || sequenciaAtual !== sequenciaUsuario) return;
+            if (error) {
+              console.error('Erro ao carregar o perfil do usuário:', error);
+              return;
+            }
+            setRotaMinhaConta(data?.role === 'host' ? '/anfitriao' : '/viagens');
+          });
+      }, 0);
+      timers.push(timer);
+    };
+
     const atualizarUsuario = async () => {
       const { data, error } = await supabase.auth.getSession();
       if (!ativo) return;
@@ -117,16 +146,17 @@ export default function Vitrine() {
         console.error('Erro ao verificar autenticação:', error);
         return;
       }
-      setUsuarioAutenticado(Boolean(data.session?.user));
+      definirUsuario(data.session?.user.id || null);
     };
 
     void atualizarUsuario();
     const { data: listener } = supabase.auth.onAuthStateChange((_evento, session) => {
-      setUsuarioAutenticado(Boolean(session?.user));
+      definirUsuario(session?.user.id || null);
     });
 
     return () => {
       ativo = false;
+      timers.forEach((timer) => window.clearTimeout(timer));
       listener.subscription.unsubscribe();
     };
   }, []);
@@ -154,7 +184,29 @@ export default function Vitrine() {
     );
   }, [avaliacoes]);
 
-  const executarBusca = async (destinoBusca: string) => {
+  const cidadesDisponiveis = useMemo(() => {
+    const cidadesUnicas = new Map<string, string>();
+    for (const imovel of imoveis) {
+      const cidade = imovel.city?.trim();
+      if (cidade) cidadesUnicas.set(cidade.toLocaleLowerCase('pt-BR'), cidade);
+    }
+    return [...cidadesUnicas.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [imoveis]);
+
+  const filtrosRapidos = useMemo(() => [
+    { id: 'all', label: 'Todos os destinos', city: '', instantBook: false },
+    ...cidadesDisponiveis.map((city) => ({
+      id: `city:${city.toLocaleLowerCase('pt-BR')}`,
+      label: city,
+      city,
+      instantBook: false,
+    })),
+    ...(imoveis.some((imovel) => imovel.instant_book === true)
+      ? [{ id: 'instant-book', label: '⚡ Reserva Instantânea', city: '', instantBook: true }]
+      : []),
+  ], [cidadesDisponiveis, imoveis]);
+
+  const executarBusca = async (destinoBusca: string, somenteReservaInstantanea = false) => {
     setErro('');
     setMensagem('');
 
@@ -176,7 +228,11 @@ export default function Vitrine() {
           .join(' ')
           .toLocaleLowerCase('pt-BR');
         const comportaHospedes = !imovel.guests || Number(imovel.guests) >= hospedes;
-        return (!termo || localizacao.includes(termo)) && comportaHospedes;
+        const reservaInstantaneaCompativel =
+          !somenteReservaInstantanea || imovel.instant_book === true;
+        return (!termo || localizacao.includes(termo)) &&
+          comportaHospedes &&
+          reservaInstantaneaCompativel;
       });
 
       if (checkIn && checkOut && encontrados.length > 0) {
@@ -233,14 +289,22 @@ export default function Vitrine() {
 
   const buscar = (evento: FormEvent<HTMLFormElement>) => {
     evento.preventDefault();
-    void executarBusca(destino);
+    const filtroSelecionado = filtrosRapidos.find((filtro) => filtro.id === filtroRapidoAtivo);
+    void executarBusca(destino, filtroSelecionado?.instantBook || false);
   };
 
-  const aplicarFiltroRapido = (filtro: string) => {
-    const novoDestino = filtro === 'Todos' ? '' : filtro;
-    setDestino(novoDestino);
-    setFiltroRapidoAtivo(filtro);
-    void executarBusca(novoDestino);
+  const aplicarFiltroRapido = (filtro: (typeof filtrosRapidos)[number]) => {
+    setDestino(filtro.city);
+    setFiltroRapidoAtivo(filtro.id);
+    void executarBusca(filtro.city, filtro.instantBook);
+  };
+
+  const sair = async () => {
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      console.error('Erro ao encerrar sessão:', error);
+      setErro('Não foi possível sair da sua conta. Tente novamente.');
+    }
   };
 
   const whatsappSemResultado = `https://wa.me/5548991497313?text=${encodeURIComponent(
@@ -287,37 +351,56 @@ export default function Vitrine() {
           <Link href="/" aria-label="GoFérias - página inicial">
             <LogoGoFerias />
           </Link>
-          <nav className="flex items-center gap-2 sm:gap-5" aria-label="Navegação principal">
-            <Link href="/anunciar" className="hidden text-sm font-semibold text-[#155E75] hover:underline sm:block">
-              Anunciar imóvel
+          <nav className="flex shrink-0 items-center gap-1 sm:gap-3" aria-label="Navegação principal">
+            <Link
+              href="/anunciar"
+              aria-label="Anunciar imóvel"
+              className="whitespace-nowrap rounded-full px-1.5 py-2 text-xs font-semibold text-[#155E75] hover:underline sm:px-3 sm:text-sm"
+            >
+              <span className="sm:hidden">Anunciar</span>
+              <span className="hidden sm:inline">Anunciar imóvel</span>
             </Link>
             {usuarioAutenticado ? (
-              <Link href="/marketplace" className="rounded-full bg-[#155E75] px-4 py-2 text-sm font-bold text-white hover:bg-[#104b5e]">
-                Explorar imóveis
-              </Link>
+              <>
+                <Link href={rotaMinhaConta} className="whitespace-nowrap rounded-full bg-[#155E75] px-2.5 py-2 text-xs font-bold text-white hover:bg-[#104b5e] sm:px-4 sm:text-sm">
+                  Minha conta
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => void sair()}
+                  className="rounded-full px-2 py-2 text-xs font-semibold text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 sm:px-3 sm:text-sm"
+                >
+                  Sair
+                </button>
+              </>
             ) : (
-              <Link href="/login" className="rounded-full border border-gray-300 px-4 py-2 text-sm font-bold text-gray-800 transition hover:border-[#155E75] hover:text-[#155E75]">
-                Entrar
-              </Link>
+              <>
+                <Link href="#imoveis" className="rounded-full px-2 py-2 text-xs font-semibold text-gray-600 transition hover:bg-gray-100 sm:px-3 sm:text-sm">
+                  Explorar
+                </Link>
+                <Link href="/login" className="rounded-full border border-gray-300 px-3 py-2 text-xs font-bold text-gray-800 transition hover:border-[#155E75] hover:text-[#155E75] sm:px-4 sm:text-sm">
+                  Entrar
+                </Link>
+              </>
             )}
           </nav>
         </div>
       </header>
 
       <section className="relative overflow-hidden bg-[#f2f8f8]">
-        <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:py-24">
-          <div className="relative z-10">
-            <p className="mb-4 text-sm font-bold uppercase tracking-[0.18em] text-[#E87722]">
+        <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-10">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-[#E87722] sm:text-sm">
               Sua próxima viagem começa aqui
             </p>
-            <h1 className="max-w-2xl text-4xl font-extrabold leading-tight tracking-tight text-[#123c49] sm:text-5xl lg:text-6xl">
+            <h1 className="max-w-4xl text-3xl font-extrabold leading-tight tracking-tight text-[#123c49] sm:text-4xl lg:text-5xl">
               Aluguel de temporada direto com o anfitrião
             </h1>
-            <p className="mt-5 max-w-xl text-base leading-7 text-gray-600 sm:text-lg">
+            <p className="mt-3 max-w-3xl text-sm leading-6 text-gray-600 sm:text-base sm:leading-7">
               Reserve em todo o Brasil com transparência e zero taxa de intermediação para o hóspede.
             </p>
 
-            <form onSubmit={buscar} className="mt-8 grid gap-3 rounded-3xl border border-gray-100 bg-white p-4 shadow-xl sm:grid-cols-2 lg:grid-cols-4 lg:rounded-full lg:p-2">
+            <form onSubmit={buscar} className="mt-5 grid gap-2 rounded-3xl border border-gray-100 bg-white p-3 shadow-lg sm:grid-cols-2 lg:grid-cols-4 lg:rounded-full lg:p-2">
               <label className="min-w-0 px-3 py-2">
                 <span className="block text-xs font-bold uppercase tracking-wide text-gray-500">Destino</span>
                 <input
@@ -327,7 +410,7 @@ export default function Vitrine() {
                     setDestino(event.target.value);
                     setFiltroRapidoAtivo('');
                   }}
-                  placeholder="Cidade ou região"
+                  placeholder="Para onde você vai? (Ex: cidade, praia ou estado)"
                   className="mt-1 w-full bg-transparent text-sm outline-none placeholder:text-gray-400"
                 />
               </label>
@@ -375,51 +458,34 @@ export default function Vitrine() {
                 </button>
               </div>
             </form>
-            <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filtrar por destino">
-              {['Todos', 'Governador Celso Ramos', 'Florianópolis'].map((filtro) => {
-                const selecionado = filtroRapidoAtivo === filtro;
+            <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Filtrar por destino">
+              {filtrosRapidos.map((filtro) => {
+                const selecionado = filtroRapidoAtivo === filtro.id;
                 return (
                   <button
-                    key={filtro}
+                    key={filtro.id}
                     type="button"
                     aria-pressed={selecionado}
                     disabled={carregando || buscando}
                     onClick={() => aplicarFiltroRapido(filtro)}
-                    className={`rounded-full border px-4 py-2 text-sm font-semibold transition disabled:cursor-wait disabled:opacity-60 ${
+                    className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-wait disabled:opacity-60 sm:px-4 sm:py-2 sm:text-sm ${
                       selecionado
                         ? 'border-[#155E75] bg-[#155E75] text-white'
                         : 'border-[#155E75]/20 bg-white text-[#155E75] hover:bg-[#155E75]/5'
                     }`}
                   >
-                    {filtro}
+                    {filtro.label}
                   </button>
                 );
               })}
             </div>
             {erro && <p className="mt-3 text-sm font-medium text-red-700" role="alert">{erro}</p>}
           </div>
-
-          <div className="relative hidden min-h-[360px] lg:block">
-            <div className="absolute inset-4 rotate-2 rounded-[2rem] bg-[#155E75]/10" />
-            <div className="absolute inset-0 overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#155E75] to-[#69a5a9] p-10 text-white shadow-xl">
-              <div className="flex h-full flex-col justify-between rounded-[1.5rem] border border-white/30 p-8">
-                <span className="text-sm font-bold uppercase tracking-[0.2em] text-white/80">Viaje com mais leveza</span>
-                <div>
-                  <p className="text-5xl font-extrabold">Seu lugar.</p>
-                  <p className="mt-2 text-5xl font-extrabold text-[#ffd7b7]">Seu tempo.</p>
-                  <p className="mt-6 max-w-sm text-base leading-7 text-white/85">
-                    A estadia perfeita está a poucos cliques de distância.
-                  </p>
-                </div>
-                <span className="self-end text-5xl" aria-hidden="true">✦</span>
-              </div>
-            </div>
-          </div>
         </div>
       </section>
 
-      <section id="imoveis" className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16">
-        <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+      <section id="imoveis" className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-sm font-bold uppercase tracking-[0.15em] text-[#E87722]">
               {resultados ? 'Sua busca' : 'Escolhas para você'}
