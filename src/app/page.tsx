@@ -202,7 +202,7 @@ export default function Vitrine() {
     void executarBusca(novoDestino);
   };
 
-  const whatsappSemResultado = `https://wa.me/5548991523118?text=${encodeURIComponent(
+  const whatsappSemResultado = `https://wa.me/5548991497313?text=${encodeURIComponent(
     `Olá! Não encontrei um imóvel${destino ? ` em ${destino}` : ''}${checkIn && checkOut ? ` para as datas ${checkIn} a ${checkOut}` : ''}. Podem me ajudar a encontrar uma opção?`
   )}`;
 

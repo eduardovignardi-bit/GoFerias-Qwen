@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-const NUMERO_WHATSAPP_SUPORTE = '5548991523118';
+const NUMERO_WHATSAPP_SUPORTE = '5548991497313';
 const MENSAGEM_WHATSAPP_SUPORTE = encodeURIComponent(
   'Olá! Estou no GoFérias e gostaria de ajuda.'
 );
