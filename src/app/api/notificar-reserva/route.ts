@@ -40,7 +40,7 @@ function linkWhatsApp(telefone: string, mensagem: string): string {
   return `https://wa.me/${telefone}?text=${encodeURIComponent(mensagem)}`;
 }
 
-function obterUrlBase(request: Request): string {
+function obterUrlBase(): string {
   return (
     process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, '') ||
     process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, '') ||
@@ -142,7 +142,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'O anfitrião ainda não cadastrou um WhatsApp de contato.' }, { status: 404 });
     }
 
-    const urlBase = obterUrlBase(request);
+    const urlBase = obterUrlBase();
     const mensagem = `Olá! Já efetuei o pagamento da minha reserva no GoFérias para "${imovel.title || 'o imóvel'}", de ${formatarData(reserva.check_in)} a ${formatarData(reserva.check_out)}. Estou enviando o comprovante. ${urlBase}/viagens`;
 
     return NextResponse.json({ whatsappUrl: linkWhatsApp(telefone, mensagem) });
@@ -153,6 +153,11 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  console.log(
+    '[api/notificar-reserva] RESEND_API_KEY configurada:',
+    Boolean(process.env.RESEND_API_KEY?.trim())
+  );
+
   try {
     const body: unknown = await request.json().catch(() => null);
     if (typeof body !== 'object' || body === null) {
@@ -213,31 +218,28 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Você não tem permissão para notificar esta reserva.' }, { status: 403 });
     }
 
-    const [resultadoAnfitriao, resultadoHospede, resultadoPerfil] = await Promise.all([
-      imovel.owner_id
-        ? supabaseAdmin.auth.admin.getUserById(imovel.owner_id)
-        : Promise.resolve({ data: { user: null }, error: null }),
+    const [resultadoHospede, resultadoPerfil] = await Promise.all([
       reserva.guest_id
         ? supabaseAdmin.auth.admin.getUserById(reserva.guest_id)
         : Promise.resolve({ data: { user: null }, error: null }),
       imovel.owner_id
-        ? supabaseAdmin.from('profiles').select('whatsapp').eq('id', imovel.owner_id).maybeSingle()
+        ? supabaseAdmin.from('profiles').select('email, whatsapp').eq('id', imovel.owner_id).maybeSingle()
         : Promise.resolve({ data: null, error: null }),
     ]);
 
-    if (resultadoAnfitriao.error) throw resultadoAnfitriao.error;
     if (resultadoHospede.error) throw resultadoHospede.error;
     if (resultadoPerfil.error) throw resultadoPerfil.error;
 
     const emailAnfitriao =
-      resultadoAnfitriao.data.user?.email?.trim() || 'eduardovignardi@gmail.com';
+      (typeof resultadoPerfil.data?.email === 'string' && resultadoPerfil.data.email.trim()) ||
+      'eduardovignardi@gmail.com';
     const emailHospede = resultadoHospede.data.user?.email?.trim() || '';
     const titulo = String(imovel.title || 'Imóvel GoFérias');
     const checkIn = formatarData(reserva.check_in);
     const checkOut = formatarData(reserva.check_out);
     const total = Number(reserva.total_price) || 0;
     const totalFormatado = total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-    const urlBase = obterUrlBase(request);
+    const urlBase = obterUrlBase();
     const tituloHtml = escaparHtml(titulo);
     const checkInHtml = escaparHtml(checkIn);
     const checkOutHtml = escaparHtml(checkOut);
