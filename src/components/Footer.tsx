@@ -286,10 +286,8 @@ export default function Footer() {
           </div>
         </div>
 
-        <div className="border-t border-slate-800 px-4 py-4 text-center text-xs text-slate-400 sm:flex sm:items-center sm:justify-center sm:gap-3">
-          <span>© {anoAtual} GoFérias - Todos os direitos reservados</span>
-          <span className="hidden text-slate-600 sm:inline" aria-hidden="true">|</span>
-          <span>CNPJ: <span className="text-slate-300">a informar</span></span>
+        <div className="border-t border-slate-800 px-4 py-4 text-center text-xs text-slate-400">
+          <span>© {anoAtual} GoFérias · Todos os direitos reservados</span>
         </div>
       </footer>
       {documentoAberto && (
