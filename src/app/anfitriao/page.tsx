@@ -140,11 +140,20 @@ function telefoneDaReserva(reserva: Reserva) {
   );
 }
 
-function linkWhatsApp(reserva: Reserva, tituloImovel: string) {
+function linkWhatsApp(reserva: Reserva, tituloImovel: string, nomeHospede?: string) {
   const telefone = telefoneDaReserva(reserva).replace(/\D/g, '');
-  if (telefone.length < 10 || telefone.length > 15) return null;
-  const numero = telefone.length <= 11 ? `55${telefone}` : telefone;
-  const mensagem = `Olá! Estou entrando em contato sobre sua reserva de ${tituloImovel}.`;
+  const numero = telefone.length < 10 || telefone.length > 15
+    ? ''
+    : telefone.startsWith('55')
+      ? telefone
+      : `55${telefone}`;
+  const nome = nomeHospede || 'Olá';
+  const aprovada = ['approved', 'confirmed', 'paid'].includes(
+    String(reserva.status || '').toLowerCase()
+  );
+  const mensagem = aprovada
+    ? `Olá ${nome}! Sua reserva no ${tituloImovel} de ${formatarData(reserva.check_in)} a ${formatarData(reserva.check_out)} foi aprovada no GoFérias. Acesse https://www.goferias.com.br/viagens para concluir o pagamento.`
+    : `Olá ${nome}! Recebemos sua solicitação de reserva no ${tituloImovel} de ${formatarData(reserva.check_in)} a ${formatarData(reserva.check_out)}. Em breve confirmaremos a disponibilidade pelo painel do GoFérias.`;
   return `https://wa.me/${numero}?text=${encodeURIComponent(mensagem)}`;
 }
 
@@ -201,6 +210,7 @@ export default function AreaAnfitriao() {
   const [imoveis, setImoveis] = useState<Imovel[]>([]);
   const [reservas, setReservas] = useState<Reserva[]>([]);
   const [emailsHospedes, setEmailsHospedes] = useState<Record<string, string>>({});
+  const [whatsappsHospedes, setWhatsappsHospedes] = useState<Record<string, string>>({});
   const [abaAtiva, setAbaAtiva] = useState<AbaPainel>('visao-geral');
   const [carregandoDados, setCarregandoDados] = useState(true);
   const [verificandoSessao, setVerificandoSessao] = useState(true);
@@ -278,6 +288,7 @@ export default function AreaAnfitriao() {
         if (listaImoveis.length === 0) {
           setReservas([]);
           setEmailsHospedes({});
+          setWhatsappsHospedes({});
           return;
         }
 
@@ -299,12 +310,13 @@ export default function AreaAnfitriao() {
         if (idsHospedes.length > 0) {
           const { data: perfis, error: erroPerfis } = await supabase
             .from('profiles')
-            .select('id, email')
+            .select('id, email, whatsapp')
             .in('id', idsHospedes);
 
           if (erroPerfis) {
             console.error('Erro ao carregar identificação dos hóspedes:', erroPerfis);
             setEmailsHospedes({});
+            setWhatsappsHospedes({});
           } else if (ativo) {
             setEmailsHospedes(
               Object.fromEntries(
@@ -313,9 +325,17 @@ export default function AreaAnfitriao() {
                   .map((perfil) => [perfil.id, perfil.email as string])
               )
             );
+            setWhatsappsHospedes(
+              Object.fromEntries(
+                (perfis || [])
+                  .filter((perfil) => perfil.whatsapp)
+                  .map((perfil) => [perfil.id, String(perfil.whatsapp)])
+              )
+            );
           }
         } else {
           setEmailsHospedes({});
+          setWhatsappsHospedes({});
         }
       } catch (error) {
         if (!ativo) return;
@@ -738,7 +758,17 @@ export default function AreaAnfitriao() {
                       : status.categoria === 'canceladas'
                         ? 'bg-rose-50 text-rose-700'
                         : 'bg-slate-100 text-slate-600';
-                const telefone = linkWhatsApp(reserva, imovel?.title || 'seu imóvel');
+                const telefone = linkWhatsApp(
+                  {
+                    ...reserva,
+                    whatsapp: telefoneDaReserva(reserva) ||
+                      (reserva.guest_id ? whatsappsHospedes[reserva.guest_id] : ''),
+                  },
+                  imovel?.title || 'seu imóvel',
+                  reserva.guest_id
+                    ? emailsHospedes[reserva.guest_id]?.split('@')[0]
+                    : undefined
+                );
                 const expandida = reservaExpandida === reserva.id;
 
                 return (
@@ -794,19 +824,15 @@ export default function AreaAnfitriao() {
                               {' · '}Limpeza repassada integralmente ({formatarMoeda(limpeza)}); comissão de {Math.round(taxaComissao * 100)}% somente sobre diárias ({formatarMoeda(comissao)}).
                             </p>
                           </div>
-                          {telefone ? (
-                            <a
-                              href={telefone}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-700"
-                            >
-                              <IconePainel nome="whatsapp" className="h-4 w-4" />
-                              Contatar hóspede
-                            </a>
-                          ) : (
-                            <span className="text-xs text-slate-500">Telefone não informado nesta reserva.</span>
-                          )}
+                          <a
+                            href={telefone}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-700"
+                          >
+                            <IconePainel nome="whatsapp" className="h-4 w-4" />
+                            Avisar hóspede no WhatsApp
+                          </a>
                         </div>
                       </td>
                     </tr>
@@ -1001,6 +1027,22 @@ export default function AreaAnfitriao() {
                         </p>
                       </div>
                       <div className="flex gap-2">
+                        <a
+                          href={linkWhatsApp(
+                            {
+                              ...res,
+                              whatsapp: telefoneDaReserva(res) ||
+                                (res.guest_id ? whatsappsHospedes[res.guest_id] : ''),
+                            },
+                            imv?.title || 'seu imóvel',
+                            res.guest_id ? emailsHospedes[res.guest_id]?.split('@')[0] : undefined
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                        >
+                          Avisar hóspede no WhatsApp
+                        </a>
                         <button
                           type="button"
                           onClick={() => void responderSolicitacaoReserva(res.id, 'cancelled')}

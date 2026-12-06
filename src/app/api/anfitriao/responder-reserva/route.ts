@@ -34,7 +34,7 @@ export async function POST(request: Request) {
 
     const { data: reserva, error: erroReserva } = await supabaseDados
       .from('bookings')
-      .select('id, property_id')
+      .select('id, property_id, status')
       .eq('id', reservaId)
       .maybeSingle();
 
@@ -69,6 +69,31 @@ export async function POST(request: Request) {
         { error: 'A política RLS do Supabase não permite atualizar esta reserva para o anfitrião.' },
         { status: 403 }
       );
+    }
+
+    if (
+      decisao === 'approved' &&
+      String(reserva.status || '').toLowerCase() !== 'approved'
+    ) {
+      try {
+        const respostaNotificacao = await fetch(
+          new URL('/api/notificar-reserva', request.url),
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ bookingId: reservaId, evento: 'reserva_aprovada' }),
+            signal: AbortSignal.timeout(7000),
+          }
+        );
+        if (!respostaNotificacao.ok) {
+          console.error('Não foi possível solicitar o e-mail de aprovação:', respostaNotificacao.status);
+        }
+      } catch (error) {
+        console.error('Falha ao solicitar e-mail de aprovação:', error);
+      }
     }
 
     return NextResponse.json({ sucesso: true });

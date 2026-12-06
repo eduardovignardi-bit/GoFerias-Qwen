@@ -21,6 +21,8 @@ export default function MinhasViagens() {
   const [erroPagamento, setErroPagamento] = useState('');
   const [solicitada, setSolicitada] = useState(false);
   const [whatsappUrl, setWhatsappUrl] = useState<string | null>(null);
+  const [whatsappContactandoId, setWhatsappContactandoId] = useState<string | null>(null);
+  const [erroWhatsapp, setErroWhatsapp] = useState('');
   const [cpfSalvo, setCpfSalvo] = useState('');
   const [reservaParaPagar, setReservaParaPagar] = useState<any | null>(null);
   const [cpfInput, setCpfInput] = useState('');
@@ -55,7 +57,7 @@ export default function MinhasViagens() {
       setSolicitada(true);
     }
     const wa = params.get('wa');
-    if (wa) {
+    if (wa && wa.startsWith('https://wa.me/')) {
       setWhatsappUrl(wa);
     }
     carregarViagens();
@@ -209,6 +211,46 @@ export default function MinhasViagens() {
     }
   };
 
+  const falarComAnfitriao = async (bookingId: string) => {
+    if (whatsappContactandoId) return;
+    setWhatsappContactandoId(bookingId);
+    setErroWhatsapp('');
+    try {
+      const { data: { session }, error: erroSessao } = await supabase.auth.getSession();
+      if (erroSessao) throw erroSessao;
+      if (!session) throw new Error('Sua sessão expirou. Entre novamente para falar com o anfitrião.');
+
+      const resposta = await fetch(
+        `/api/notificar-reserva?bookingId=${encodeURIComponent(bookingId)}`,
+        { headers: { Authorization: `Bearer ${session.access_token}` } }
+      );
+      const dados: unknown = await resposta.json().catch(() => null);
+      const url =
+        typeof dados === 'object' &&
+        dados !== null &&
+        'whatsappUrl' in dados &&
+        typeof dados.whatsappUrl === 'string'
+          ? dados.whatsappUrl
+          : '';
+      if (!resposta.ok || !url.startsWith('https://wa.me/')) {
+        const erro =
+          typeof dados === 'object' &&
+          dados !== null &&
+          'error' in dados &&
+          typeof dados.error === 'string'
+            ? dados.error
+            : 'Não foi possível abrir o contato do anfitrião.';
+        throw new Error(erro);
+      }
+
+      window.location.assign(url);
+    } catch (error) {
+      setErroWhatsapp(error instanceof Error ? error.message : 'Não foi possível abrir o contato do anfitrião.');
+    } finally {
+      setWhatsappContactandoId(null);
+    }
+  };
+
   const obterStatusVisual = (status?: string | null) => {
     const s = (status || '').toLowerCase();
     if (s === 'confirmed' || s === 'paid') {
@@ -264,6 +306,11 @@ export default function MinhasViagens() {
         {erroPagamento && (
           <div className="mb-6 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
             {erroPagamento}
+          </div>
+        )}
+        {erroWhatsapp && (
+          <div className="mb-6 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700" role="alert">
+            {erroWhatsapp}
           </div>
         )}
         {mensagemAvaliacao && (
@@ -344,6 +391,19 @@ export default function MinhasViagens() {
                         <p className="text-xs text-gray-600">
                           <strong>Endereço completo:</strong> {imovel.street}, {imovel.street_number || 'S/N'} - {imovel.neighborhood}
                         </p>
+                      )}
+
+                      {jaPago && (
+                        <button
+                          type="button"
+                          disabled={whatsappContactandoId === reserva.id}
+                          onClick={() => void falarComAnfitriao(reserva.id)}
+                          className="mt-4 inline-flex w-full items-center justify-center rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60"
+                        >
+                          {whatsappContactandoId === reserva.id
+                            ? 'Abrindo WhatsApp...'
+                            : 'Enviar comprovante / falar com anfitrião no WhatsApp'}
+                        </button>
                       )}
 
                       {podeAvaliar ? (

@@ -22,6 +22,41 @@ type ImovelReservavel = {
     guests?: number | null;
 };
 
+async function notificarReserva(
+    bookingId: string,
+    accessToken: string
+): Promise<{ whatsappUrl: string | null } | null> {
+    try {
+      const resposta = await fetch('/api/notificar-reserva', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ bookingId, evento: 'nova_solicitacao' }),
+        signal: AbortSignal.timeout(7000),
+      });
+      const dados: unknown = await resposta.json().catch(() => null);
+      if (!resposta.ok) {
+        console.error('Não foi possível disparar notificação da reserva:', dados);
+        return null;
+      }
+
+      return {
+        whatsappUrl:
+          typeof dados === 'object' &&
+          dados !== null &&
+          'whatsappUrl' in dados &&
+          typeof dados.whatsappUrl === 'string'
+            ? dados.whatsappUrl
+            : null,
+      };
+    } catch (error) {
+      console.error('Falha ao solicitar notificação da reserva:', error);
+      return null;
+    }
+}
+
 function obterDataHojeLocal(): string {
   const agora = new Date();
   const ano = agora.getFullYear();
@@ -254,6 +289,8 @@ export default function WidgetReserva({
           throw new Error(erroReserva);
         }
 
+        await notificarReserva(bookingId, session.access_token);
+
         let erroPagamento = 'Não foi possível iniciar o pagamento.';
         try {
           const respostaPagamento = await fetch('/api/checkout/reserva', {
@@ -298,7 +335,7 @@ export default function WidgetReserva({
       }
 
       // Cria a solicitação de reserva aguardando aprovação do anfitrião
-      const { error } = await supabase
+      const { data: reservaCriada, error } = await supabase
         .from('bookings')
         .insert([
           {
@@ -311,26 +348,16 @@ export default function WidgetReserva({
             total_price: total,
             status: 'pending',
           },
-        ]);
+        ])
+        .select('id')
+        .single();
 
       if (error) throw new Error(error.message || 'Erro ao solicitar reserva.');
+      if (!reservaCriada?.id) throw new Error('A reserva foi criada sem retornar seu identificador.');
 
-      // Dispara e-mail para o anfitrião e gera link do WhatsApp
-      const respNotif = await fetch('/api/notificar-reserva', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          propertyId: imovel.id,
-          checkIn,
-          checkOut,
-          nights: noites,
-          total,
-        }),
-      }).catch(() => null);
-
-      const dadosNotif = respNotif && respNotif.ok ? await respNotif.json() : null;
+      const dadosNotif = await notificarReserva(reservaCriada.id, session.access_token);
       const destinoViagens = dadosNotif?.whatsappUrl
-        ? `/viagens?solicitada=1&wa=${encodeURIComponent(dadosNotif.whatsappUrl)}`
+        ? `/viagens?solicitada=1&wa=${encodeURIComponent(dadosNotif.whatsappUrl)}&bookingId=${encodeURIComponent(reservaCriada.id)}`
         : '/viagens?solicitada=1';
 
       router.push(destinoViagens);

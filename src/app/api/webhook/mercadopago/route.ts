@@ -52,7 +52,7 @@ export async function POST(request: Request) {
       // Verifica se o external_reference é o ID de uma Reserva (tabela bookings)
       const { data: reserva } = await supabaseAdmin
         .from('bookings')
-        .select('id, total_price, status')
+        .select('id, property_id, guest_id, total_price, status')
         .eq('id', referencia)
         .maybeSingle();
 
@@ -66,6 +66,34 @@ export async function POST(request: Request) {
             .eq('id', reserva.id);
 
           if (erroReserva) throw erroReserva;
+          if (!['confirmed', 'paid'].includes(String(reserva.status || '').toLowerCase())) {
+            const serviceRoleKey =
+              process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
+            if (serviceRoleKey) {
+              try {
+                const respostaNotificacao = await fetch(
+                  new URL('/api/notificar-reserva', request.url),
+                  {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      'x-internal-notification-token': serviceRoleKey,
+                    },
+                    body: JSON.stringify({
+                      bookingId: reserva.id,
+                      evento: 'pagamento_confirmado',
+                    }),
+                    signal: AbortSignal.timeout(7000),
+                  }
+                );
+                if (!respostaNotificacao.ok) {
+                  console.error('Não foi possível solicitar os e-mails de pagamento confirmado:', respostaNotificacao.status);
+                }
+              } catch (error) {
+                console.error('Falha ao solicitar e-mails de pagamento confirmado:', error);
+              }
+            }
+          }
         } else if (['cancelled', 'rejected', 'refunded', 'charged_back'].includes(statusPgto || '')) {
           await supabaseAdmin
             .from('bookings')
