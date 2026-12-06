@@ -1,0 +1,73 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import LogoGoFerias from '@/components/LogoGoFerias';
+import { PROPERTY_MONTHLY_PRICE } from '@/lib/billing';
+
+export const metadata: Metadata = {
+  title: 'Anuncie seu imóvel | GoFérias',
+  description: 'Escolha o plano ideal para anunciar seu imóvel no GoFérias.',
+};
+
+export default function AnunciarPage() {
+  const linkAnunciar = '/login?redirect=/anfitriao';
+  const precoMensal = PROPERTY_MONTHLY_PRICE.toFixed(2).replace('.', ',');
+
+  return (
+    <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-6">
+      <div className="mx-auto max-w-5xl">
+        <header className="flex items-center justify-between">
+          <Link href="/" aria-label="GoFérias - página inicial">
+            <LogoGoFerias />
+          </Link>
+          <Link href={linkAnunciar} className="text-sm font-semibold text-[#155E75] hover:underline">
+            Entrar / cadastrar
+          </Link>
+        </header>
+
+        <section className="py-14 text-center sm:py-20">
+          <p className="text-sm font-bold uppercase tracking-[0.18em] text-[#E87722]">
+            Para anfitriões
+          </p>
+          <h1 className="mx-auto mt-3 max-w-3xl text-3xl font-extrabold tracking-tight text-[#123c49] sm:text-5xl">
+            Anuncie seu imóvel no GoFérias
+          </h1>
+          <p className="mx-auto mt-4 max-w-2xl text-base leading-7 text-slate-600">
+            Escolha uma modalidade por imóvel. Você paga comissão apenas quando alugar ou uma mensalidade fixa sem comissão.
+          </p>
+
+          <div className="mt-10 grid gap-5 text-left md:grid-cols-2">
+            <article className="relative flex flex-col rounded-3xl border-2 border-[#155E75] bg-white p-6 shadow-lg sm:p-8">
+              <span className="absolute -top-3 left-6 rounded-full bg-[#155E75] px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">
+                Mais escolhido
+              </span>
+              <h2 className="mt-2 text-xl font-bold">Plano Parceiro</h2>
+              <p className="mt-5 text-3xl font-extrabold text-[#123c49]">
+                R$ 0,00<span className="text-base font-semibold text-slate-500">/mês</span>
+              </p>
+              <p className="mt-3 flex-1 leading-7 text-slate-600">
+                5% de comissão somente sobre o valor das diárias quando receber uma reserva. A taxa de limpeza fica 100% com o anfitrião.
+              </p>
+            </article>
+
+            <article className="flex flex-col rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+              <h2 className="mt-2 text-xl font-bold">Plano Profissional</h2>
+              <p className="mt-5 text-3xl font-extrabold text-[#123c49]">
+                R$ {precoMensal}<span className="text-base font-semibold text-slate-500">/mês por imóvel</span>
+              </p>
+              <p className="mt-3 flex-1 leading-7 text-slate-600">
+                0% de comissão por reserva. A taxa de limpeza continua integralmente com o anfitrião.
+              </p>
+            </article>
+          </div>
+
+          <Link
+            href={linkAnunciar}
+            className="mt-9 inline-flex min-h-12 items-center justify-center rounded-full bg-[#E87722] px-7 py-3 text-base font-bold text-white shadow-sm transition hover:bg-[#d16617]"
+          >
+            Anunciar meu imóvel agora
+          </Link>
+        </section>
+      </div>
+    </main>
+  );
+}

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import {
-  ADDITIONAL_PROPERTY_MONTHLY_PRICE,
+  PROPERTY_MONTHLY_PRICE,
   PARTNER_COMMISSION_RATE,
   PLATFORM_COMMISSION_RATE,
 } from '@/lib/billing';
@@ -218,7 +218,6 @@ export default function AreaAnfitriao() {
   const [respondendoId, setRespondendoId] = useState<string | null>(null);
   const [dataReferencia, setDataReferencia] = useState<number | null>(null);
   const [montado, setMontado] = useState(false);
-  const ehAdmin = emailAnfitriao.toLowerCase().trim() === 'eduardovignardi@gmail.com';
   const dadosManuaisDetectados = useMemo(
     () => extrairDadosAirbnbDoTexto(textoManual),
     [textoManual]
@@ -408,34 +407,13 @@ export default function AreaAnfitriao() {
   };
 
   const alterarStatusImovel = async (imovel: Imovel) => {
-    if (
-      !userId ||
-      (!ehAdmin && imovel.is_active && ehImovelAdicional(imovel)) ||
-      imoveisAtualizando[imovel.id]
-    ) return;
+    if (!userId || !imovel.is_active || imoveisAtualizando[imovel.id]) return;
 
-    const novoStatus = !imovel.is_active;
-    const adicional = ehImovelAdicional(imovel);
-    if (novoStatus && imoveisAtivos.length > 0 && !ehAdmin) {
-      setToast({
-        mensagem: 'A vaga gratuita já está em uso. Escolha um plano para ativar outro imóvel.',
-        tipo: 'info',
-      });
-      return;
-    }
     setImoveisAtualizando((atualizando) => ({ ...atualizando, [imovel.id]: true }));
     try {
       const { data, error } = await supabase
         .from('properties')
-        .update({
-          is_active: novoStatus,
-          ...(novoStatus
-            ? {
-                is_paid_slot: ehAdmin && adicional,
-                plan_type: ehAdmin && adicional ? 'admin_override' : 'free',
-              }
-            : {}),
-        })
+        .update({ is_active: false })
         .eq('id', imovel.id)
         .eq('owner_id', userId)
         .select('id')
@@ -447,21 +425,12 @@ export default function AreaAnfitriao() {
       setImoveis((atuais) =>
         atuais.map((item) =>
           item.id === imovel.id
-            ? {
-                ...item,
-                is_active: novoStatus,
-                ...(novoStatus
-                  ? {
-                      is_paid_slot: ehAdmin && adicional,
-                      plan_type: ehAdmin && adicional ? 'admin_override' : 'free',
-                    }
-                  : {}),
-              }
+            ? { ...item, is_active: false }
             : item
         )
       );
       setToast({
-        mensagem: novoStatus ? 'Anúncio ativado.' : 'Anúncio pausado.',
+        mensagem: 'Anúncio pausado.',
         tipo: 'sucesso',
       });
     } catch (error) {
@@ -572,9 +541,9 @@ export default function AreaAnfitriao() {
       }
 
       if (data.precisaAtivar) {
-        setToast({ mensagem: 'Anúncio salvo como rascunho. Escolha um plano para publicá-lo: mensalidade fixa ou comissão de 5% por reserva.', tipo: 'info' });
+        setToast({ mensagem: 'Anúncio salvo como rascunho. Escolha o Plano Parceiro (5% por reserva) ou o Plano Mensal (R$ 69,96/mês) para publicá-lo.', tipo: 'info' });
       } else {
-        setToast({ mensagem: 'Anúncio cadastrado e ativado na vaga gratuita.', tipo: 'sucesso' });
+        setToast({ mensagem: 'Anúncio importado. Escolha um plano para ativá-lo.', tipo: 'info' });
       }
 
       setUrlAirbnb('');
@@ -590,31 +559,17 @@ export default function AreaAnfitriao() {
     }
   };
 
-  const primeiroImovelId = useMemo(
-    () =>
-      [...imoveis]
-        .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''))[0]?.id,
-    [imoveis]
-  );
   const imoveisAtivos = imoveis.filter((imovel) => imovel.is_active);
-  const imovelGratuitoAtivoId =
-    imoveisAtivos.find((imovel) => imovel.is_paid_slot === false)?.id ??
-    imoveisAtivos.find((imovel) => imovel.id === primeiroImovelId)?.id ??
-    imoveisAtivos[0]?.id;
-  const ehImovelAdicional = (imovel: Imovel) =>
-    imovel.is_active
-      ? imovel.id !== imovelGratuitoAtivoId
-      : imoveisAtivos.length > 0;
-  const imoveisAdicionaisPendentes = imoveis.filter(
-    (imovel) => imoveisAtivos.length > 0 && !imovel.is_active
-  );
-  const quantidadeAdicionaisCobrados = imoveisAtivos.filter(
+  const imoveisPendentesAtivacao = imoveis.filter((imovel) => !imovel.is_active);
+  const quantidadeImoveisParceiros = imoveisAtivos.filter(
+    (imovel) => imovel.plan_type === 'commission_5'
+  ).length;
+  const quantidadeImoveisMensais = imoveisAtivos.filter(
     (imovel) =>
       imovel.plan_type === 'monthly_fixed' ||
       (!imovel.plan_type && imovel.is_paid_slot === true)
   ).length;
-  const vagasGratuitasUtilizadas = imoveisAtivos.length > 0 ? 1 : 0;
-  const mensalidadeAtual = quantidadeAdicionaisCobrados * ADDITIONAL_PROPERTY_MONTHLY_PRICE;
+  const mensalidadeAtual = quantidadeImoveisMensais * PROPERTY_MONTHLY_PRICE;
 
   const resumoFinanceiro = useMemo(() => {
     const reservasValidas = reservas.filter(
@@ -867,7 +822,7 @@ export default function AreaAnfitriao() {
   );
 
   const renderPlano = () => {
-    const imovelPendente = imoveisAdicionaisPendentes[0];
+    const imovelPendente = imoveisPendentesAtivacao[0];
 
     return (
       <section aria-labelledby="plano-titulo" className="overflow-hidden rounded-3xl border border-cyan-100 bg-white shadow-sm">
@@ -878,8 +833,8 @@ export default function AreaAnfitriao() {
               Seus espaços, com cobrança transparente
             </h2>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-              A primeira vaga ativa é gratuita. Para imóveis adicionais, escolha entre mensalidade fixa de{' '}
-              {formatarMoeda(ADDITIONAL_PROPERTY_MONTHLY_PRICE)} com 0% de comissão ou o plano parceiro com 5% por reserva.
+              Cada imóvel anunciado deve escolher uma modalidade: Plano Parceiro, sem mensalidade e com 5% sobre as diárias, ou Plano Mensal de{' '}
+              {formatarMoeda(PROPERTY_MONTHLY_PRICE)} por imóvel, sem comissão.
             </p>
           </div>
           <div className="rounded-2xl border border-cyan-100 bg-white px-5 py-4 shadow-sm lg:min-w-56">
@@ -901,15 +856,15 @@ export default function AreaAnfitriao() {
             </p>
           </div>
           <div className="px-6 py-5">
-            <span className="text-xs font-medium text-slate-500">Vaga gratuita</span>
+            <span className="text-xs font-medium text-slate-500">Plano mensal</span>
             <p className="mt-1 text-2xl font-bold text-slate-900">
-              {carregandoDados ? '—' : `${vagasGratuitasUtilizadas} de 1`}
+              {carregandoDados ? '—' : quantidadeImoveisMensais}
             </p>
           </div>
           <div className="px-6 py-5">
-            <span className="text-xs font-medium text-slate-500">Adicionais cobrados</span>
+            <span className="text-xs font-medium text-slate-500">Plano parceiro · 5%</span>
             <p className="mt-1 text-2xl font-bold text-slate-900">
-              {carregandoDados ? '—' : quantidadeAdicionaisCobrados}
+              {carregandoDados ? '—' : quantidadeImoveisParceiros}
             </p>
           </div>
           <div className="flex items-center px-6 py-5">
@@ -923,14 +878,14 @@ export default function AreaAnfitriao() {
                 onClick={() => setAbaAtiva('imoveis')}
                 className="w-full rounded-xl bg-[#155E75] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#104b5e]"
               >
-                {imoveisAtivos.length === 0 ? 'Ativar imóvel gratuitamente' : 'Adicionar imóvel adicional'}
+                {imoveisAtivos.length === 0 ? 'Ativar imóvel' : 'Adicionar imóvel'}
               </button>
             )}
           </div>
         </div>
-        {imoveisAdicionaisPendentes.length > 0 && !carregandoDados && (
+        {imoveisPendentesAtivacao.length > 0 && !carregandoDados && (
           <p className="border-t border-slate-100 px-6 py-3 text-xs text-amber-800">
-            {imoveisAdicionaisPendentes.length} imóvel(is) adicional(is) aguardando escolha de plano.
+            {imoveisPendentesAtivacao.length} imóvel(is) aguardando escolha de plano.
           </p>
         )}
       </section>
@@ -1225,7 +1180,7 @@ export default function AreaAnfitriao() {
                 <div className="border-b border-slate-100 px-5 py-4 sm:px-6">
                   <h2 id="importar-anuncio-titulo" className="font-bold text-slate-900">Adicione um espaço</h2>
                   <p className="mt-1 text-sm text-slate-500">
-                    O primeiro anúncio é grátis; para os seguintes, escolha entre plano mensal fixo e plano parceiro.
+                    Todo imóvel é publicado após a escolha do Plano Parceiro (5% sobre as diárias) ou do Plano Mensal ({formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês, sem comissão).
                   </p>
                 </div>
                 <form onSubmit={handleImportar} className="space-y-4 p-5 sm:p-6">
@@ -1308,7 +1263,7 @@ export default function AreaAnfitriao() {
                   </span>
                   <h3 className="font-semibold text-slate-900">Seu primeiro espaço começa aqui</h3>
                   <p className="mx-auto mt-2 max-w-md text-sm text-slate-500">
-                    Importe um anúncio para começar. Uma vaga de imóvel ativo é gratuita.
+                    Importe seu anúncio e escolha o Plano Parceiro (5% sobre as diárias) ou o Plano Mensal de {formatarMoeda(PROPERTY_MONTHLY_PRICE)} por imóvel.
                   </p>
                   <a
                     href="#importar-imovel"
@@ -1326,7 +1281,6 @@ export default function AreaAnfitriao() {
                       images: Array.isArray(imovel.images) ? imovel.images.slice(0, 5) : [],
                     };
                     const limpeza = Number(imovel.cleaning_fee) || 0;
-                    const adicional = ehImovelAdicional(imovel);
                     const quantidadeFotos = Array.isArray(imovel.images)
                       ? imovel.images.filter((foto): foto is string => typeof foto === 'string').length
                       : 0;
@@ -1342,17 +1296,15 @@ export default function AreaAnfitriao() {
                             {imovel.is_active ? 'Ativo' : 'Inativo'}
                           </span>
                           <span className={`absolute right-3 top-3 rounded-full px-3 py-1.5 text-xs font-semibold shadow-sm ${
-                            adicional ? 'bg-slate-900/90 text-white' : 'bg-emerald-600/95 text-white'
+                            imovel.plan_type === 'commission_5'
+                              ? 'bg-emerald-600/95 text-white'
+                              : 'bg-slate-900/90 text-white'
                           }`}>
-                            {!adicional
-                              ? 'Imóvel gratuito'
-                              : imovel.plan_type === 'commission_5'
-                                ? 'Plano parceiro · 5% por reserva'
-                                : imovel.plan_type === 'admin_override'
-                                  ? 'Ativado pelo administrador'
-                                  : imovel.plan_type === 'monthly_fixed' || imovel.is_paid_slot
-                                    ? `Plano mensal · ${formatarMoeda(ADDITIONAL_PROPERTY_MONTHLY_PRICE)}/mês`
-                                    : 'Escolha um plano'}
+                            {imovel.plan_type === 'commission_5'
+                              ? 'Plano Parceiro · 5% por reserva'
+                              : imovel.plan_type === 'monthly_fixed' || imovel.is_paid_slot
+                                ? `Plano Mensal · ${formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês`
+                                : 'Escolha um plano'}
                           </span>
                           <span className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-slate-950/70 px-2.5 py-1.5 text-xs font-medium text-white backdrop-blur-sm">
                             <IconePainel nome="camera" className="h-3.5 w-3.5" />
@@ -1367,22 +1319,22 @@ export default function AreaAnfitriao() {
                             <div>
                               <p className="text-xs font-semibold text-slate-800">Publicação</p>
                               <p className="mt-0.5 text-[11px] text-slate-500">
-                                {adicional
-                                  ? imovel.plan_type === 'commission_5'
-                                    ? 'Comissão de 5% sobre diárias'
-                                    : imovel.plan_type === 'admin_override'
-                                      ? 'Ativado pelo administrador'
-                                      : 'Gerenciada pelo plano mensal'
-                                  : imovel.is_active ? 'Visível para hóspedes' : 'Pausado para hóspedes'}
+                                {imovel.plan_type === 'commission_5'
+                                  ? '5% de comissão somente sobre diárias'
+                                  : imovel.plan_type === 'monthly_fixed' || imovel.is_paid_slot
+                                    ? 'Mensalidade fixa e 0% de comissão'
+                                    : imovel.is_active
+                                      ? 'Plano não definido; pause e escolha uma modalidade'
+                                      : 'Rascunho; escolha um plano para publicar'}
                               </p>
                             </div>
                             <button
                               type="button"
                               role="switch"
                               aria-checked={imovel.is_active}
-                              aria-label={`${imovel.is_active ? 'Pausar' : 'Ativar'} anúncio ${imovel.title}`}
-                              title={adicional && !ehAdmin ? 'Escolha um plano para ativar este imóvel adicional.' : undefined}
-                              disabled={(adicional && !ehAdmin) || statusAtualizando}
+                              aria-label={imovel.is_active ? `Pausar anúncio ${imovel.title}` : `Escolha um plano para ativar ${imovel.title}`}
+                              title={!imovel.is_active ? 'Escolha uma modalidade de cobrança para ativar este imóvel.' : undefined}
+                              disabled={!imovel.is_active || statusAtualizando}
                               onClick={() => void alterarStatusImovel(imovel)}
                               className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition focus:outline-none focus:ring-2 focus:ring-[#155E75]/30 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 ${
                                 imovel.is_active ? 'bg-emerald-600' : 'bg-slate-300'
@@ -1443,7 +1395,7 @@ export default function AreaAnfitriao() {
                               <IconePainel nome="external" className="h-3.5 w-3.5" />
                               Ver como hóspede
                             </a>
-                            {adicional && !imovel.is_active && (
+                            {!imovel.is_active && (
                               <BotaoAtivarImovel imovel={imovel} onActivated={recarregarDadosUsuario} />
                             )}
                           </div>
@@ -1507,10 +1459,9 @@ export default function AreaAnfitriao() {
             {renderPlano()}
             <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
               <h2 className="text-lg font-bold text-slate-900">Como funciona a cobrança</h2>
-              <div className="mt-4 grid gap-4 text-sm leading-6 text-slate-600 sm:grid-cols-3">
-                <p><strong className="text-slate-900">1 imóvel ativo:</strong> gratuito, sem mensalidade.</p>
-                <p><strong className="text-slate-900">Plano mensal:</strong> {formatarMoeda(ADDITIONAL_PROPERTY_MONTHLY_PRICE)} por mês, com 0% de comissão.</p>
-                <p><strong className="text-slate-900">Plano parceiro:</strong> mensalidade de R$ 0,00 e 5% de comissão sobre as diárias das reservas.</p>
+              <div className="mt-4 grid gap-4 text-sm leading-6 text-slate-600 sm:grid-cols-2">
+                <p><strong className="text-slate-900">Plano Parceiro:</strong> R$ 0,00 de mensalidade fixa e 5% de comissão somente sobre o valor das diárias. A taxa de limpeza é integralmente do anfitrião.</p>
+                <p><strong className="text-slate-900">Plano Mensal:</strong> {formatarMoeda(PROPERTY_MONTHLY_PRICE)} por imóvel ao mês e 0% de comissão sobre as reservas.</p>
               </div>
             </section>
           </div>

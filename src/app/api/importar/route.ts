@@ -124,15 +124,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Sessão inválida. Entre novamente.' }, { status: 401 });
     }
 
-    const { data: imoveisAtivos, error: erroImoveisAtivos } = await supabaseAutenticado
-      .from('properties')
-      .select('id')
-      .eq('owner_id', user.id)
-      .eq('is_active', true);
-
-    if (erroImoveisAtivos) throw erroImoveisAtivos;
-
-    const vagaGratuitaDisponivel = (imoveisAtivos || []).length === 0;
     let fotoCapa = '';
     let tituloOriginal = '';
     let descricaoOriginal = '';
@@ -235,8 +226,7 @@ export async function POST(request: Request) {
           bathrooms: dadosImovel.banheiros,
           airbnb_url: url,
           image_url: fotoCapa,
-          is_paid_slot: !vagaGratuitaDisponivel,
-          is_active: vagaGratuitaDisponivel,
+          is_active: false,
         },
       ])
       .select()
@@ -247,7 +237,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       sucesso: true,
       imovel: novoImovel,
-      precisaAtivar: !vagaGratuitaDisponivel,
+      precisaAtivar: true,
     });
   } catch (error: unknown) {
     console.error('Erro na importação:', error);

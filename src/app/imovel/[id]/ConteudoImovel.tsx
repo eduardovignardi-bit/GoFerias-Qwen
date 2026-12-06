@@ -236,6 +236,10 @@ export default function ConteudoImovel({
           {imovel.neighborhood ? `${imovel.neighborhood}, ` : ''}
           {imovel.location} {imovel.cep ? `· CEP ${imovel.cep}` : ''}
         </p>
+        <span className="mb-6 inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
+          <span aria-hidden="true">✓</span>
+          Imóvel Verificado · Atendimento Direto
+        </span>
 
         {fotos.length > 0 && (
           <div className="relative mb-10 grid h-[320px] grid-cols-1 gap-2 overflow-hidden rounded-2xl bg-gray-100 sm:h-[420px] md:grid-cols-4">
@@ -266,9 +270,7 @@ export default function ConteudoImovel({
         <div className="grid grid-cols-1 gap-12 lg:grid-cols-3">
           <div className="space-y-8 lg:col-span-2">
             <section className="border-b border-gray-200 pb-6">
-              <h2 className="text-xl font-semibold text-gray-900">
-                Espaço inteiro · Hospedagem verificada
-              </h2>
+              <h2 className="text-xl font-semibold text-gray-900">Espaço inteiro</h2>
               <p className="mt-1.5 text-sm font-medium text-gray-700">
                 {imovel.guests || 2} hóspede(s) · {imovel.bedrooms || 1} quarto(s) ·{' '}
                 {imovel.beds || 1} cama(s) · {imovel.bathrooms || 1} banheiro(s)

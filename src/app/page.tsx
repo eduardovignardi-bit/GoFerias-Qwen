@@ -46,6 +46,7 @@ export default function Vitrine() {
   const [imoveis, setImoveis] = useState<Imovel[]>([]);
   const [resultados, setResultados] = useState<Imovel[] | null>(null);
   const [destino, setDestino] = useState('');
+  const [filtroRapidoAtivo, setFiltroRapidoAtivo] = useState('Todos');
   const [checkIn, setCheckIn] = useState('');
   const [checkOut, setCheckOut] = useState('');
   const [hospedes, setHospedes] = useState(2);
@@ -112,8 +113,7 @@ export default function Vitrine() {
     [imoveis, resultados]
   );
 
-  const buscar = async (evento: FormEvent<HTMLFormElement>) => {
-    evento.preventDefault();
+  const executarBusca = async (destinoBusca: string) => {
     setErro('');
     setMensagem('');
 
@@ -128,7 +128,7 @@ export default function Vitrine() {
 
     setBuscando(true);
     try {
-      const termo = destino.trim().toLocaleLowerCase('pt-BR');
+      const termo = destinoBusca.trim().toLocaleLowerCase('pt-BR');
       let encontrados = imoveis.filter((imovel) => {
         const localizacao = [imovel.title, imovel.location, imovel.city, imovel.state]
           .filter(Boolean)
@@ -185,11 +185,26 @@ export default function Vitrine() {
       }
 
       setResultados(encontrados);
-      if (encontrados.length === 0) setMensagem('Não encontramos imóveis para esses critérios. Ajuste a busca e tente novamente.');
     } finally {
       setBuscando(false);
     }
   };
+
+  const buscar = (evento: FormEvent<HTMLFormElement>) => {
+    evento.preventDefault();
+    void executarBusca(destino);
+  };
+
+  const aplicarFiltroRapido = (filtro: string) => {
+    const novoDestino = filtro === 'Todos' ? '' : filtro;
+    setDestino(novoDestino);
+    setFiltroRapidoAtivo(filtro);
+    void executarBusca(novoDestino);
+  };
+
+  const whatsappSemResultado = `https://wa.me/5548991523118?text=${encodeURIComponent(
+    `Olá! Não encontrei um imóvel${destino ? ` em ${destino}` : ''}${checkIn && checkOut ? ` para as datas ${checkIn} a ${checkOut}` : ''}. Podem me ajudar a encontrar uma opção?`
+  )}`;
 
   const abrirAutenticacao = async (intencao: Exclude<IntencaoAutenticacao, null>) => {
     const { data, error } = await supabase.auth.getSession();
@@ -232,8 +247,8 @@ export default function Vitrine() {
             <LogoGoFerias />
           </Link>
           <nav className="flex items-center gap-2 sm:gap-5" aria-label="Navegação principal">
-            <Link href="/anfitriao" className="hidden text-sm font-semibold text-[#155E75] hover:underline sm:block">
-              Anuncie seu espaço
+            <Link href="/anunciar" className="hidden text-sm font-semibold text-[#155E75] hover:underline sm:block">
+              Anunciar imóvel
             </Link>
             {usuarioAutenticado ? (
               <Link href="/marketplace" className="rounded-full bg-[#155E75] px-4 py-2 text-sm font-bold text-white hover:bg-[#104b5e]">
@@ -255,10 +270,10 @@ export default function Vitrine() {
               Sua próxima viagem começa aqui
             </p>
             <h1 className="max-w-2xl text-4xl font-extrabold leading-tight tracking-tight text-[#123c49] sm:text-5xl lg:text-6xl">
-              Férias do seu jeito, direto com quem recebe.
+              Aluguel de temporada direto com o anfitrião
             </h1>
             <p className="mt-5 max-w-xl text-base leading-7 text-gray-600 sm:text-lg">
-              Encontre casas e apartamentos para curtir cada destino com mais liberdade e sem taxas escondidas.
+              Reserve em Santa Catarina com transparência e zero taxa de intermediação para o hóspede.
             </p>
 
             <form onSubmit={buscar} className="mt-8 grid gap-3 rounded-3xl border border-gray-100 bg-white p-4 shadow-xl sm:grid-cols-2 lg:grid-cols-4 lg:rounded-full lg:p-2">
@@ -267,7 +282,10 @@ export default function Vitrine() {
                 <input
                   type="search"
                   value={destino}
-                  onChange={(event) => setDestino(event.target.value)}
+                  onChange={(event) => {
+                    setDestino(event.target.value);
+                    setFiltroRapidoAtivo('');
+                  }}
                   placeholder="Cidade ou região"
                   className="mt-1 w-full bg-transparent text-sm outline-none placeholder:text-gray-400"
                 />
@@ -316,6 +334,27 @@ export default function Vitrine() {
                 </button>
               </div>
             </form>
+            <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filtrar por destino">
+              {['Todos', 'Governador Celso Ramos', 'Florianópolis'].map((filtro) => {
+                const selecionado = filtroRapidoAtivo === filtro;
+                return (
+                  <button
+                    key={filtro}
+                    type="button"
+                    aria-pressed={selecionado}
+                    disabled={carregando || buscando}
+                    onClick={() => aplicarFiltroRapido(filtro)}
+                    className={`rounded-full border px-4 py-2 text-sm font-semibold transition disabled:cursor-wait disabled:opacity-60 ${
+                      selecionado
+                        ? 'border-[#155E75] bg-[#155E75] text-white'
+                        : 'border-[#155E75]/20 bg-white text-[#155E75] hover:bg-[#155E75]/5'
+                    }`}
+                  >
+                    {filtro}
+                  </button>
+                );
+              })}
+            </div>
             {erro && <p className="mt-3 text-sm font-medium text-red-700" role="alert">{erro}</p>}
           </div>
 
@@ -359,9 +398,19 @@ export default function Vitrine() {
         ) : erro && imoveis.length === 0 ? (
           <p className="py-12 text-center text-sm text-red-700" role="alert">{erro}</p>
         ) : listaVisivel.length === 0 ? (
-          <p className="rounded-2xl bg-gray-50 px-6 py-12 text-center text-sm text-gray-600">
-            Nenhum imóvel corresponde à busca. Tente outras datas ou outro destino.
-          </p>
+          <div className="rounded-2xl border border-cyan-100 bg-cyan-50 px-6 py-10 text-center">
+            <p className="mx-auto max-w-xl text-base leading-7 text-slate-700">
+              Não encontrou para essas datas? Fale com nossa equipe no WhatsApp que buscamos uma opção para você.
+            </p>
+            <a
+              href={whatsappSemResultado}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-5 inline-flex items-center justify-center rounded-full bg-emerald-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-emerald-700"
+            >
+              Falar com a equipe no WhatsApp
+            </a>
+          </div>
         ) : (
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {listaVisivel.map((imovel) => (

@@ -34,19 +34,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Este imóvel já está ativo.' }, { status: 409 });
     }
 
-    const { count, error: erroAtivos } = await supabase
-      .from('properties')
-      .select('id', { count: 'exact', head: true })
-      .eq('owner_id', user.id)
-      .eq('is_active', true);
-    if (erroAtivos) throw new Error(`Não foi possível verificar os imóveis ativos: ${erroAtivos.message}`);
-    if (!count) {
-      return NextResponse.json(
-        { error: 'Seu primeiro imóvel deve usar a vaga gratuita.' },
-        { status: 409 }
-      );
-    }
-
     const { data, error: erroAtivacao } = await supabase
       .from('properties')
       .update({ is_active: true, is_paid_slot: true, plan_type: 'commission_5' })

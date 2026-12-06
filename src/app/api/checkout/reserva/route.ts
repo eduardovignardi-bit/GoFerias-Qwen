@@ -29,7 +29,7 @@ export async function POST(request: Request) {
 
     const { data: reserva, error: erroReserva } = await supabase
       .from('bookings')
-      .select('id, total_price, nights, check_in, check_out, property_id')
+      .select('id, total_price, nights, check_in, check_out, property_id, status')
       .eq('id', bookingId)
       .eq('property_id', propertyId)
       .single();
@@ -38,6 +38,13 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: 'Reserva não encontrada para pagamento.' },
         { status: 404 }
+      );
+    }
+
+    if (['confirmed', 'paid'].includes(String(reserva.status || '').toLowerCase().trim())) {
+      return NextResponse.json(
+        { error: 'Esta reserva já está confirmada e paga.' },
+        { status: 400 }
       );
     }
 

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createAuthenticatedSupabaseClient } from '@/lib/supabase';
-import { ADDITIONAL_PROPERTY_MONTHLY_PRICE } from '@/lib/billing';
+import { PROPERTY_MONTHLY_PRICE } from '@/lib/billing';
 
 type MercadoPagoError = {
   message?: string;
@@ -103,24 +103,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Este imóvel já está ativo.' }, { status: 409 });
     }
 
-    const { count, error: erroAtivos } = await supabase
-      .from('properties')
-      .select('id', { count: 'exact', head: true })
-      .eq('owner_id', user.id)
-      .eq('is_active', true);
-    if (erroAtivos) throw new Error(`Não foi possível verificar os imóveis ativos: ${erroAtivos.message}`);
-    if (!count) {
-      return NextResponse.json(
-        { error: 'Use a vaga gratuita para ativar seu primeiro imóvel.' },
-        { status: 409 }
-      );
-    }
-
     const urlBase = (
       process.env.NEXT_PUBLIC_SITE_URL?.trim() || new URL(request.url).origin
     ).replace(/\/$/, '');
     const assinatura = {
-      reason: `Plano mensal GoFérias - ${String(imovel.title || 'imóvel adicional').slice(0, 100)}`,
+      reason: `Plano mensal GoFérias - ${String(imovel.title || 'imóvel').slice(0, 100)}`,
       external_reference: propertyId,
       payer_email: user.email,
       back_url: `${urlBase}/anfitriao?pagamento=retorno`,
@@ -128,7 +115,7 @@ export async function POST(request: Request) {
       auto_recurring: {
         frequency: 1,
         frequency_type: 'months',
-        transaction_amount: ADDITIONAL_PROPERTY_MONTHLY_PRICE,
+        transaction_amount: PROPERTY_MONTHLY_PRICE,
         currency_id: 'BRL',
       },
     };

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { MercadoPagoConfig, Payment, PreApproval } from 'mercadopago';
 import { createClient } from '@supabase/supabase-js';
-import { ADDITIONAL_PROPERTY_MONTHLY_PRICE } from '@/lib/billing';
+import { PROPERTY_MONTHLY_PRICE } from '@/lib/billing';
 
 function obterSupabaseAdmin() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -77,7 +77,7 @@ export async function POST(request: Request) {
       }
 
       // Se não é reserva, verifica se é pagamento avulso de Assinatura de Imóvel Adicional
-      const valorAssinaturaCentavos = Math.round(ADDITIONAL_PROPERTY_MONTHLY_PRICE * 100);
+      const valorAssinaturaCentavos = Math.round(PROPERTY_MONTHLY_PRICE * 100);
       if (statusPgto === 'approved' && valorPagoCentavos === valorAssinaturaCentavos) {
         const { error: erroImovel } = await supabaseAdmin
           .from('properties')
@@ -97,7 +97,7 @@ export async function POST(request: Request) {
     const valorAssinaturaCentavos = Math.round(
       (Number(assinatura.auto_recurring?.transaction_amount) || 0) * 100
     );
-    const valorEsperadoCentavos = Math.round(ADDITIONAL_PROPERTY_MONTHLY_PRICE * 100);
+    const valorEsperadoCentavos = Math.round(PROPERTY_MONTHLY_PRICE * 100);
 
     if (
       imovelId &&

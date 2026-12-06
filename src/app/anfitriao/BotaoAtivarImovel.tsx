@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '@/lib/supabase';
-import { ADDITIONAL_PROPERTY_MONTHLY_PRICE } from '@/lib/billing';
+import { PROPERTY_MONTHLY_PRICE } from '@/lib/billing';
 
 type Props = {
   imovel: { id: string };
@@ -112,7 +112,7 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#155E75]">Imóvel adicional</p>
+                <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#155E75]">Ativação de imóvel</p>
                 <h2 id="ativar-imovel-titulo" className="mt-1 text-xl font-bold text-slate-950">
                   Escolha como ativar
                 </h2>
@@ -140,7 +140,7 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
               <article className="flex flex-col rounded-2xl border border-slate-200 p-5">
                 <h3 className="font-bold text-slate-900">Plano Mensal Fixo</h3>
                 <p className="mt-2 text-2xl font-bold text-slate-950">
-                  R$ {ADDITIONAL_PROPERTY_MONTHLY_PRICE.toFixed(2).replace('.', ',')}
+                  R$ {PROPERTY_MONTHLY_PRICE.toFixed(2).replace('.', ',')}
                   <span className="text-sm font-medium text-slate-500">/mês</span>
                 </p>
                 <p className="mt-2 flex-1 text-sm leading-6 text-slate-600">
@@ -162,7 +162,7 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
                   5% <span className="text-sm font-medium text-slate-500">por reserva</span>
                 </p>
                 <p className="mt-2 flex-1 text-sm leading-6 text-slate-600">
-                  R$ 0,00 de mensalidade fixa. O imóvel é ativado imediatamente; a comissão incide somente sobre as diárias.
+                  R$ 0,00 de mensalidade fixa. O imóvel é ativado imediatamente; a comissão de 5% incide somente sobre as diárias. A taxa de limpeza é 100% do anfitrião.
                 </p>
                 <button
                   type="button"

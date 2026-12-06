@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import ModalAutenticacao from '@/components/ModalAutenticacao';
 
+const WHATSAPP_SUPORTE = '5548991497313';
+
 type PeriodoOcupado = {
   check_in: string;
   check_out: string;
@@ -12,6 +14,7 @@ type PeriodoOcupado = {
 
 type ImovelReservavel = {
   id: string;
+  title?: string | null;
   owner_id?: string;
   price_per_night: number | string;
   cleaning_fee?: number | string | null;
@@ -166,6 +169,8 @@ export default function WidgetReserva({
   const total = subtotal + limpeza;
   const formatarMoeda = (valor: number) =>
     valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const mensagemWhatsApp = `Olá! Tenho dúvidas sobre o imóvel "${imovel.title || 'anúncio GoFérias'}"${checkIn && checkOut ? `, para as datas ${checkIn} a ${checkOut}` : ', ainda estou escolhendo as datas'}.`;
+  const linkWhatsApp = `https://wa.me/${WHATSAPP_SUPORTE}?text=${encodeURIComponent(mensagemWhatsApp)}`;
 
   const confirmarReserva = async () => {
     if (!checkIn || !checkOut || noites <= 0 || disponibilidadeCarregando || erroDisponibilidade) return;
@@ -414,6 +419,14 @@ export default function WidgetReserva({
       >
         {reservando ? 'Enviando solicitação...' : noites > 0 ? 'Solicitar reserva' : 'Selecione as datas'}
       </button>
+      <a
+        href={linkWhatsApp}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-2 block w-full rounded-xl border border-emerald-600 px-4 py-3 text-center text-sm font-bold text-emerald-700 transition hover:bg-emerald-50"
+      >
+        Tirar dúvidas no WhatsApp
+      </a>
 
       {noites > 0 && (
         <div className="mt-4 space-y-2 border-t border-gray-200 pt-4 text-sm text-gray-700">
@@ -424,6 +437,10 @@ export default function WidgetReserva({
           <div className="flex justify-between">
             <span>Taxa de limpeza</span>
             <span>{formatarMoeda(limpeza)}</span>
+          </div>
+          <div className="flex flex-col justify-between gap-1 rounded-lg bg-emerald-50 px-3 py-2 font-semibold text-emerald-800 sm:flex-row sm:gap-3">
+            <span>Taxa de serviço GoFérias</span>
+            <span>{formatarMoeda(0)} (Você economiza até 15%)</span>
           </div>
           <div className="flex justify-between border-t border-gray-200 pt-3 text-base font-bold text-gray-900">
             <span>Total da estadia</span>
