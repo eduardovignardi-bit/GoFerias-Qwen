@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { calcularDiariasPorPeriodo } from '@/lib/pricing';
 
 export async function POST(request: Request) {
   try {
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
 
     const { data: reserva, error: erroReserva } = await supabase
       .from('bookings')
-      .select('id, total_price, nights, check_in, check_out, property_id, status')
+      .select('id, check_in, check_out, property_id, status')
       .eq('id', bookingId)
       .eq('property_id', propertyId)
       .single();
@@ -48,18 +49,60 @@ export async function POST(request: Request) {
       );
     }
 
-    const { data: imovel } = await supabase
+    const { data: imovel, error: erroImovel } = await supabase
       .from('properties')
-      .select('title')
+      .select('title, price_per_night, cleaning_fee')
       .eq('id', propertyId)
       .single();
 
-    const valorTotal = Number(reserva.total_price);
+    if (erroImovel || !imovel) {
+      return NextResponse.json({ error: 'Não foi possível validar os valores do imóvel.' }, { status: 500 });
+    }
+
+    const { data: tarifasSazonais, error: erroTarifas } = await supabase
+      .from('property_seasonal_rates')
+      .select('label, start_date, end_date, nightly_price')
+      .eq('property_id', propertyId)
+      .order('start_date', { ascending: true });
+    if (erroTarifas) {
+      console.error('Erro ao carregar tarifas sazonais no checkout:', erroTarifas);
+      return NextResponse.json({ error: 'Não foi possível validar as tarifas deste imóvel.' }, { status: 500 });
+    }
+
+    let valorDiarias: number;
+    let noites: number;
+    try {
+      const calculo = calcularDiariasPorPeriodo({
+        checkIn: String(reserva.check_in),
+        checkOut: String(reserva.check_out),
+        precoBase: Number(imovel.price_per_night),
+        tarifasSazonais: tarifasSazonais || [],
+      });
+      valorDiarias = calculo.totalDiarias;
+      noites = calculo.noitesNormais + calculo.noitesEspeciais;
+    } catch (error) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : 'Período inválido para cálculo do checkout.' },
+        { status: 400 }
+      );
+    }
+
+    const taxaLimpeza = Math.max(0, Number(imovel.cleaning_fee) || 0);
+    const valorTotal = Math.round((valorDiarias + taxaLimpeza) * 100) / 100;
     if (!Number.isFinite(valorTotal) || valorTotal <= 0) {
       return NextResponse.json(
         { error: 'Valor total da reserva inválido.' },
         { status: 400 }
       );
+    }
+
+    const { error: erroAtualizarValor } = await supabase
+      .from('bookings')
+      .update({ total_price: valorTotal, nights: noites, cleaning_fee: taxaLimpeza })
+      .eq('id', bookingId)
+      .eq('property_id', propertyId);
+    if (erroAtualizarValor) {
+      throw new Error(`Não foi possível salvar o total validado da reserva: ${erroAtualizarValor.message}`);
     }
 
     const urlBase =
@@ -69,8 +112,8 @@ export async function POST(request: Request) {
     const isLocalhost = urlBase.includes('localhost') || urlBase.includes('127.0.0.1');
 
     const tituloItem = imovel?.title
-      ? `Reserva GoFérias: ${imovel.title} (${reserva.nights} noite(s))`
-      : `Reserva de Hospedagem GoFérias (${reserva.nights} noite(s))`;
+      ? `Reserva GoFérias: ${imovel.title} (${noites} noite(s))`
+      : `Reserva de Hospedagem GoFérias (${noites} noite(s))`;
 
     const preferencia: Record<string, unknown> = {
       items: [

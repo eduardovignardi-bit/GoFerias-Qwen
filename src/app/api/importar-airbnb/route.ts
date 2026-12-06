@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
 import { createAuthenticatedSupabaseClient } from '@/lib/supabase';
 
 const EMAIL_ADMIN =
@@ -434,11 +435,33 @@ export async function POST(request: Request) {
       );
     }
 
+    const serviceRoleKey =
+      process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
+    const clienteReferencias = serviceRoleKey
+      ? createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey)
+      : admin.supabase;
+    const { error: erroReferencia } = await clienteReferencias
+      .from('market_references')
+      .insert({
+        city,
+        bedrooms,
+        bathrooms,
+        nightly_price: pricePerNight,
+        source: 'Airbnb',
+        external_url: urlAirbnb.toString(),
+      });
+    if (erroReferencia) {
+      console.error('Imóvel salvo, mas não foi possível registrar a referência de mercado Airbnb:', erroReferencia);
+    }
+
     return NextResponse.json({
       success: true,
       propertyId: imovel.id,
       title: imovel.title,
-      message: 'Imóvel salvo como rascunho na conta administradora. Transfira-o ao anfitrião parceiro após a revisão.',
+      marketReferenceSaved: !erroReferencia,
+      message: erroReferencia
+        ? 'Imóvel salvo como rascunho, mas a referência de mercado não foi registrada. Verifique as permissões da tabela market_references.'
+        : 'Imóvel salvo como rascunho na conta administradora. Transfira-o ao anfitrião parceiro após a revisão.',
     });
   } catch (error) {
     console.error('Erro inesperado na importação Airbnb:', error);

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createAuthenticatedSupabaseClient } from '@/lib/supabase';
+import { calcularDiariasPorPeriodo } from '@/lib/pricing';
 
 function dataIsoValida(valor: unknown): valor is string {
   if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
@@ -90,12 +91,28 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Estas datas acabaram de ser ocupadas. Escolha outro período.' }, { status: 409 });
     }
 
-    const noites = (Date.parse(`${checkOut}T00:00:00Z`) - Date.parse(`${checkIn}T00:00:00Z`)) / 86400000;
     const diaria = Number(imovel.price_per_night);
     const limpeza = Math.max(0, Number(imovel.cleaning_fee) || 0);
     if (!Number.isFinite(diaria) || diaria <= 0) {
       return NextResponse.json({ error: 'O valor da diária deste imóvel é inválido.' }, { status: 400 });
     }
+
+    const { data: tarifasSazonais, error: erroTarifas } = await sessao.supabaseDados
+      .from('property_seasonal_rates')
+      .select('label, start_date, end_date, nightly_price')
+      .eq('property_id', propertyId)
+      .order('start_date', { ascending: true });
+    if (erroTarifas) {
+      throw new Error(`Não foi possível consultar tarifas por data: ${erroTarifas.message}`);
+    }
+
+    const calculoDiarias = calcularDiariasPorPeriodo({
+      checkIn,
+      checkOut,
+      precoBase: diaria,
+      tarifasSazonais: tarifasSazonais || [],
+    });
+    const noites = calculoDiarias.noitesNormais + calculoDiarias.noitesEspeciais;
 
     const { data: reserva, error: erroCriacao } = await sessao.supabaseDados
       .from('bookings')
@@ -106,7 +123,7 @@ export async function POST(request: Request) {
         check_out: checkOut,
         nights: noites,
         cleaning_fee: limpeza,
-        total_price: noites * diaria + limpeza,
+        total_price: Math.round((calculoDiarias.totalDiarias + limpeza) * 100) / 100,
         status: 'approved',
       })
       .select('id')

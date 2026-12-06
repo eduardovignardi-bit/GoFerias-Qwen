@@ -1,6 +1,6 @@
 'use client';
 import { LISTA_COMODIDADES } from '@/lib/comodidades';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { supabase } from '@/lib/supabase';
 import { PARTNER_COMMISSION_RATE, PLATFORM_COMMISSION_RATE } from '@/lib/billing';
 import GaleriaEditor from './GaleriaEditor';
@@ -55,8 +55,28 @@ type FormularioImovel = {
 
 type AbaFormulario = 'basicas' | 'localizacao' | 'fotos' | 'precos' | 'sincronizacao';
 type AcaoAssistente = 'descricao' | 'proximidades';
+type TarifaSazonalFormulario = {
+  id: string;
+  label: string;
+  start_date: string;
+  end_date: string;
+  nightly_price: string;
+};
+
+type DadosPrecificacao = {
+  baseSugerida: number;
+  fimSemanaSugerido: number;
+  feriadoAltaTemporadaSugerido: number;
+  comparaveis: {
+    imoveisGoFerias: number;
+    referenciasAirbnb: number;
+    total: number;
+    metodo: string;
+  };
+};
 
 const marcacaoComodidades = '\n\nComodidades informadas: ';
+const TARIFA_VAZIA = { label: '', start_date: '', end_date: '', nightly_price: '' };
 
 const formatarMoeda = (centavos: number) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(centavos / 100);
@@ -76,6 +96,62 @@ function obterFotos(imovel: Imovel) {
     : [];
   if (imagens.length) return imagens;
   return imovel.image_url ? [imovel.image_url] : [];
+}
+
+function formatarDataIso(data: Date): string {
+  return data.toISOString().slice(0, 10);
+}
+
+function calcularPascoa(ano: number): Date {
+  const a = ano % 19;
+  const b = Math.floor(ano / 100);
+  const c = ano % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mes = Math.floor((h + l - 7 * m + 114) / 31);
+  const dia = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(Date.UTC(ano, mes - 1, dia));
+}
+
+function obterAtalhoFeriado(nome: string, ano: number): { label: string; inicio: string; fim: string } {
+  const pascoa = calcularPascoa(ano);
+  const deslocarDias = (data: Date, dias: number) =>
+    new Date(data.getTime() + dias * 86_400_000);
+  const data = (mes: number, dia: number) => new Date(Date.UTC(ano, mes - 1, dia));
+
+  switch (nome) {
+    case 'Natal / Réveillon':
+      return {
+        label: nome,
+        inicio: formatarDataIso(data(12, 24)),
+        fim: formatarDataIso(new Date(Date.UTC(ano + 1, 0, 1))),
+      };
+    case 'Carnaval':
+      return {
+        label: nome,
+        inicio: formatarDataIso(deslocarDias(pascoa, -50)),
+        fim: formatarDataIso(deslocarDias(pascoa, -46)),
+      };
+    case 'Semana Santa':
+      return {
+        label: nome,
+        inicio: formatarDataIso(deslocarDias(pascoa, -2)),
+        fim: formatarDataIso(pascoa),
+      };
+    case 'Tiradentes':
+      return { label: nome, inicio: formatarDataIso(data(4, 21)), fim: formatarDataIso(data(4, 21)) };
+    case 'Independência':
+      return { label: nome, inicio: formatarDataIso(data(9, 7)), fim: formatarDataIso(data(9, 7)) };
+    default:
+      return { label: nome, inicio: formatarDataIso(data(11, 15)), fim: formatarDataIso(data(11, 15)) };
+  }
 }
 
 export default function ModalEditarImovel({
@@ -120,51 +196,225 @@ export default function ModalEditarImovel({
   const [sincronizandoIcal, setSincronizandoIcal] = useState(false);
   const [statusIcal, setStatusIcal] = useState('');
   const [erro, setErro] = useState('');
-    const [precificacao, setPrecificacao] = useState<{
-    analyzedCount: number;
-    standardPrice: number | null;
-    weekendPrice: number | null;
-    highSeasonPrice: number | null;
-  } | null>(null);
+    const [precificacao, setPrecificacao] = useState<DadosPrecificacao | null>(null);
   const [buscandoPreco, setBuscandoPreco] = useState(false);
+    const [tarifasSazonais, setTarifasSazonais] = useState<TarifaSazonalFormulario[]>([]);
+    const [carregandoTarifas, setCarregandoTarifas] = useState(true);
+    const [novaTarifa, setNovaTarifa] = useState(TARIFA_VAZIA);
+    const [anoFeriados, setAnoFeriados] = useState(new Date().getFullYear());
+    const [salvandoTarifa, setSalvandoTarifa] = useState(false);
+    const [tarifaEmEdicao, setTarifaEmEdicao] = useState<string | null>(null);
+    const [tarifaEmRemocao, setTarifaEmRemocao] = useState<string | null>(null);
+
+    useEffect(() => {
+      let ativo = true;
+      const carregarTarifas = async () => {
+        setCarregandoTarifas(true);
+        const { data, error } = await supabase
+          .from('property_seasonal_rates')
+          .select('id, label, start_date, end_date, nightly_price')
+          .eq('property_id', imovel.id)
+          .order('start_date', { ascending: true });
+        if (!ativo) return;
+        if (error) {
+          console.error('Erro ao carregar tarifas sazonais:', error);
+          setErro('Não foi possível carregar as tarifas por data.');
+        } else {
+          setTarifasSazonais((data || []).map((tarifa) => ({
+            id: String(tarifa.id),
+            label: String(tarifa.label || ''),
+            start_date: String(tarifa.start_date),
+            end_date: String(tarifa.end_date),
+            nightly_price: String(tarifa.nightly_price),
+          })));
+        }
+        setCarregandoTarifas(false);
+      };
+      void carregarTarifas();
+      return () => {
+        ativo = false;
+      };
+    }, [imovel.id]);
 
   const consultarPrecoRegiao = async () => {
     setBuscandoPreco(true);
     setPrecificacao(null);
+    setErro('');
     try {
-      // 1. Garante que temos latitude e longitude usando o endereço do form
-      const endereco = [form.street, form.neighborhood, form.city, form.state, form.cep, 'Brasil']
-        .filter(Boolean)
-        .join(', ');
-      const respMapa = await fetch(`/api/mapa?q=${encodeURIComponent(endereco)}`);
-      const dadosMapa = await respMapa.json();
-
-      if (!respMapa.ok || !dadosMapa.lat || !dadosMapa.lon) {
-        throw new Error('Preencha o endereço na aba Localização antes de analisar.');
-      }
-
-      // 2. Consulta a API de 500m que já corrigimos
-      const params = new URLSearchParams({
-        propertyId: imovel.id,
-        latitude: String(dadosMapa.lat),
-        longitude: String(dadosMapa.lon),
-        bedrooms: String(Number(form.bedrooms) || 0),
-        guests: String(Number(form.guests) || 1),
+        if (!form.city.trim()) throw new Error('Informe a cidade do imóvel antes de sugerir o preço.');
+        const resp = await fetch('/api/precificacao', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            propertyId: imovel.id,
+            city: form.city.trim(),
+            bedrooms: Number(form.bedrooms),
+            bathrooms: Number(form.bathrooms),
+            precoBase: Number(form.price_per_night),
+          }),
       });
-
-      const resp = await fetch(`/api/precificacao?${params.toString()}`);
-      const dados = await resp.json();
-      if (resp.ok) {
-        setPrecificacao(dados);
-      } else {
-        setErro(dados.error || 'Erro ao analisar preços.');
+        const dados: unknown = await resp.json().catch(() => null);
+        if (!resp.ok) {
+          const mensagem =
+            typeof dados === 'object' && dados !== null && 'error' in dados && typeof dados.error === 'string'
+              ? dados.error
+              : 'Não foi possível sugerir preços para esta cidade.';
+          throw new Error(mensagem);
       }
-    } catch (e) {
-      setErro(e instanceof Error ? e.message : 'Erro ao consultar região.');
+        if (
+          typeof dados !== 'object' || dados === null ||
+          !('baseSugerida' in dados) || typeof dados.baseSugerida !== 'number' ||
+          !('fimSemanaSugerido' in dados) || typeof dados.fimSemanaSugerido !== 'number' ||
+          !('feriadoAltaTemporadaSugerido' in dados) || typeof dados.feriadoAltaTemporadaSugerido !== 'number' ||
+          !('comparaveis' in dados) || typeof dados.comparaveis !== 'object' || dados.comparaveis === null
+        ) {
+          throw new Error('A resposta de precificação veio em um formato inválido.');
+        }
+        const comparaveis = dados.comparaveis;
+        if (
+          !('imoveisGoFerias' in comparaveis) || typeof comparaveis.imoveisGoFerias !== 'number' ||
+          !('referenciasAirbnb' in comparaveis) || typeof comparaveis.referenciasAirbnb !== 'number' ||
+          !('total' in comparaveis) || typeof comparaveis.total !== 'number' ||
+          !('metodo' in comparaveis) || typeof comparaveis.metodo !== 'string'
+        ) {
+          throw new Error('A resposta de precificação veio em um formato inválido.');
+        }
+        setPrecificacao({
+          baseSugerida: dados.baseSugerida,
+          fimSemanaSugerido: dados.fimSemanaSugerido,
+          feriadoAltaTemporadaSugerido: dados.feriadoAltaTemporadaSugerido,
+          comparaveis: {
+            imoveisGoFerias: comparaveis.imoveisGoFerias,
+            referenciasAirbnb: comparaveis.referenciasAirbnb,
+            total: comparaveis.total,
+            metodo: comparaveis.metodo,
+          },
+        });
+      } catch (error) {
+        setErro(error instanceof Error ? error.message : 'Erro ao consultar preços comparáveis.');
     } finally {
       setBuscandoPreco(false);
     }
   };
+
+    const salvarNovaTarifa = async () => {
+      setErro('');
+      const preco = Number(novaTarifa.nightly_price);
+      if (
+        !novaTarifa.label.trim() ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(novaTarifa.start_date) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(novaTarifa.end_date) ||
+        novaTarifa.end_date < novaTarifa.start_date ||
+        !Number.isFinite(preco) || preco <= 0
+      ) {
+        setErro('Informe nome, período válido e uma diária maior que zero para a tarifa sazonal.');
+        return;
+      }
+      if (tarifasSazonais.some((tarifa) =>
+        novaTarifa.start_date <= tarifa.end_date && novaTarifa.end_date >= tarifa.start_date
+      )) {
+        setErro('Este período se sobrepõe a outra tarifa. Ajuste as datas antes de salvar.');
+        return;
+      }
+
+      setSalvandoTarifa(true);
+      try {
+        const { data, error } = await supabase
+          .from('property_seasonal_rates')
+          .insert({
+            property_id: imovel.id,
+            label: novaTarifa.label.trim(),
+            start_date: novaTarifa.start_date,
+            end_date: novaTarifa.end_date,
+            nightly_price: preco,
+          })
+          .select('id, label, start_date, end_date, nightly_price')
+          .single();
+        if (error) throw error;
+        setTarifasSazonais((atuais) => [...atuais, {
+          id: String(data.id),
+          label: String(data.label || ''),
+          start_date: String(data.start_date),
+          end_date: String(data.end_date),
+          nightly_price: String(data.nightly_price),
+        }].sort((a, b) => a.start_date.localeCompare(b.start_date)));
+        setNovaTarifa(TARIFA_VAZIA);
+      } catch (error) {
+        console.error('Erro ao adicionar tarifa sazonal:', error);
+        setErro(error instanceof Error ? error.message : 'Não foi possível adicionar a tarifa sazonal.');
+      } finally {
+        setSalvandoTarifa(false);
+      }
+    };
+
+    const atualizarTarifaSazonal = async (tarifa: TarifaSazonalFormulario) => {
+      setErro('');
+      const preco = Number(tarifa.nightly_price);
+      if (
+        !tarifa.label.trim() ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(tarifa.start_date) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(tarifa.end_date) ||
+        tarifa.end_date < tarifa.start_date ||
+        !Number.isFinite(preco) || preco <= 0
+      ) {
+        setErro('Revise o nome, as datas e o valor da tarifa sazonal.');
+        return;
+      }
+      if (tarifasSazonais.some((existente) =>
+        existente.id !== tarifa.id &&
+        tarifa.start_date <= existente.end_date &&
+        tarifa.end_date >= existente.start_date
+      )) {
+        setErro('Este período se sobrepõe a outra tarifa. Ajuste as datas antes de salvar.');
+        return;
+      }
+
+      setTarifaEmEdicao(tarifa.id);
+      try {
+        const { data, error } = await supabase
+          .from('property_seasonal_rates')
+          .update({
+            label: tarifa.label.trim(),
+            start_date: tarifa.start_date,
+            end_date: tarifa.end_date,
+            nightly_price: preco,
+          })
+          .eq('id', tarifa.id)
+          .eq('property_id', imovel.id)
+          .select('id')
+          .maybeSingle();
+        if (error) throw error;
+        if (!data) throw new Error('Tarifa não encontrada ou sem permissão para editá-la.');
+        setTarifasSazonais((atuais) => [...atuais].sort((a, b) => a.start_date.localeCompare(b.start_date)));
+      } catch (error) {
+        console.error('Erro ao atualizar tarifa sazonal:', error);
+        setErro(error instanceof Error ? error.message : 'Não foi possível atualizar a tarifa sazonal.');
+      } finally {
+        setTarifaEmEdicao(null);
+      }
+    };
+
+    const removerTarifaSazonal = async (id: string) => {
+      setErro('');
+      setTarifaEmRemocao(id);
+      try {
+        const { data, error } = await supabase
+          .from('property_seasonal_rates')
+          .delete()
+          .eq('id', id)
+          .eq('property_id', imovel.id)
+          .select('id')
+          .maybeSingle();
+        if (error) throw error;
+        if (!data) throw new Error('Tarifa não encontrada ou sem permissão para removê-la.');
+        setTarifasSazonais((atuais) => atuais.filter((tarifa) => tarifa.id !== id));
+      } catch (error) {
+        console.error('Erro ao remover tarifa sazonal:', error);
+        setErro(error instanceof Error ? error.message : 'Não foi possível remover a tarifa sazonal.');
+      } finally {
+        setTarifaEmRemocao(null);
+      }
+    };
 
   const valores = useMemo(() => {
     const diaria = Number(form.price_per_night);
@@ -707,13 +957,179 @@ export default function ModalEditarImovel({
                   </label>
                 </div>
 
-                {/* Novo Card: Precificação Inteligente (Raio 500m) */}
+                <section className="mt-6 rounded-2xl border border-amber-200 bg-amber-50/60 p-5" aria-labelledby="tarifas-sazonais">
+                  <div className="mb-4">
+                    <h4 id="tarifas-sazonais" className="font-bold text-slate-900">Tarifas por Data / Feriados</h4>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                      Defina preços especiais por noite. As datas inicial e final são inclusivas.
+                    </p>
+                  </div>
+
+                  <div className="mb-4 rounded-xl border border-amber-200 bg-white p-3">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-700">Preencher período de feriado</span>
+                      <label className="flex items-center gap-2 text-xs text-slate-600">
+                        Ano
+                        <select
+                          value={anoFeriados}
+                          onChange={(evento) => setAnoFeriados(Number(evento.target.value))}
+                          className="rounded-lg border border-slate-300 px-2 py-1.5"
+                        >
+                          {[anoFeriados - 1, anoFeriados, anoFeriados + 1, anoFeriados + 2].map((ano) => (
+                            <option key={ano} value={ano}>{ano}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {['Natal / Réveillon', 'Carnaval', 'Semana Santa', 'Tiradentes', 'Independência', 'Proclamação da República'].map((nome) => (
+                        <button
+                          key={nome}
+                          type="button"
+                          onClick={() => {
+                            const periodo = obterAtalhoFeriado(nome, anoFeriados);
+                            const precoBase = Number(form.price_per_night);
+                            setNovaTarifa((atual) => ({
+                              ...atual,
+                              label: periodo.label,
+                              start_date: periodo.inicio,
+                              end_date: periodo.fim,
+                              ...(Number.isFinite(precoBase) && precoBase > 0
+                                ? { nightly_price: (precoBase * 1.35).toFixed(2) }
+                                : {}),
+                            }));
+                          }}
+                          className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                        >
+                          {nome}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-2">
+                    <label className="text-xs font-semibold text-slate-600">
+                      Nome do período
+                      <input
+                        value={novaTarifa.label}
+                        onChange={(evento) => setNovaTarifa((atual) => ({ ...atual, label: evento.target.value }))}
+                        maxLength={100}
+                        placeholder="Ex.: Férias de julho"
+                        className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-900"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold text-slate-600">
+                      Valor da diária (R$)
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={novaTarifa.nightly_price}
+                        onChange={(evento) => setNovaTarifa((atual) => ({ ...atual, nightly_price: evento.target.value }))}
+                        className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-900"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold text-slate-600">
+                      Data início
+                      <input
+                        type="date"
+                        value={novaTarifa.start_date}
+                        onChange={(evento) => setNovaTarifa((atual) => ({ ...atual, start_date: evento.target.value }))}
+                        className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-900"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold text-slate-600">
+                      Data fim
+                      <input
+                        type="date"
+                        value={novaTarifa.end_date}
+                        onChange={(evento) => setNovaTarifa((atual) => ({ ...atual, end_date: evento.target.value }))}
+                        className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-900"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={salvandoTarifa}
+                      onClick={() => void salvarNovaTarifa()}
+                      className="rounded-lg bg-amber-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-amber-800 disabled:opacity-60 sm:col-span-2"
+                    >
+                      {salvandoTarifa ? 'Salvando período...' : 'Adicionar período'}
+                    </button>
+                  </div>
+
+                  <div className="mt-4 space-y-3">
+                    {carregandoTarifas ? (
+                      <p className="text-xs text-slate-500">Carregando tarifas cadastradas...</p>
+                    ) : tarifasSazonais.length === 0 ? (
+                      <p className="text-xs text-slate-500">Nenhum período especial cadastrado.</p>
+                    ) : tarifasSazonais.map((tarifa) => (
+                      <div key={tarifa.id} className="grid gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-2">
+                        <input
+                          aria-label="Nome do período sazonal"
+                          value={tarifa.label}
+                          onChange={(evento) => setTarifasSazonais((atuais) => atuais.map((item) =>
+                            item.id === tarifa.id ? { ...item, label: evento.target.value } : item
+                          ))}
+                          className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                        />
+                        <input
+                          aria-label="Valor da diária sazonal"
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          value={tarifa.nightly_price}
+                          onChange={(evento) => setTarifasSazonais((atuais) => atuais.map((item) =>
+                            item.id === tarifa.id ? { ...item, nightly_price: evento.target.value } : item
+                          ))}
+                          className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                        />
+                        <input
+                          aria-label="Início do período sazonal"
+                          type="date"
+                          value={tarifa.start_date}
+                          onChange={(evento) => setTarifasSazonais((atuais) => atuais.map((item) =>
+                            item.id === tarifa.id ? { ...item, start_date: evento.target.value } : item
+                          ))}
+                          className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                        />
+                        <input
+                          aria-label="Fim do período sazonal"
+                          type="date"
+                          value={tarifa.end_date}
+                          onChange={(evento) => setTarifasSazonais((atuais) => atuais.map((item) =>
+                            item.id === tarifa.id ? { ...item, end_date: evento.target.value } : item
+                          ))}
+                          className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                        />
+                        <div className="flex gap-2 sm:col-span-2">
+                          <button
+                            type="button"
+                            disabled={tarifaEmEdicao === tarifa.id}
+                            onClick={() => void atualizarTarifaSazonal(tarifa)}
+                            className="flex-1 rounded-lg bg-[#155E75] px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
+                          >
+                            {tarifaEmEdicao === tarifa.id ? 'Salvando...' : 'Salvar período'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={tarifaEmRemocao === tarifa.id}
+                            onClick={() => void removerTarifaSazonal(tarifa.id)}
+                            className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 disabled:opacity-60"
+                          >
+                            {tarifaEmRemocao === tarifa.id ? 'Removendo...' : 'Remover'}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
                 <div className="mt-6 rounded-2xl border border-cyan-100 bg-cyan-50/70 p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h4 className="font-bold text-slate-900">Precificação Inteligente (Raio 500m)</h4>
+                      <h4 className="font-bold text-slate-900">Precificação Inteligente</h4>
                       <p className="mt-0.5 text-xs text-slate-600">
-                        Compare a média de imóveis semelhantes próximos ao seu endereço.
+                        Sugestão pela mediana de imóveis GoFérias e referências Airbnb da cidade, com quartos semelhantes.
                       </p>
                     </div>
                     <button
@@ -722,46 +1138,39 @@ export default function ModalEditarImovel({
                       onClick={() => void consultarPrecoRegiao()}
                       className="rounded-xl bg-[#155E75] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#104b5e] disabled:opacity-60"
                     >
-                      {buscandoPreco ? 'Analisando...' : 'Analisar concorrência'}
+                      {buscandoPreco ? 'Analisando...' : '✨ Sugerir Preço Inteligente'}
                     </button>
                   </div>
 
                   {precificacao && (
                     <div className="mt-4 border-t border-cyan-200/60 pt-4">
-                      {precificacao.analyzedCount === 0 ? (
-                        <p className="text-xs font-medium text-slate-600">
-                          Nenhum imóvel ativo encontrado em um raio de 500m para comparação.
-                        </p>
-                      ) : (
-                        <>
-                          <p className="mb-3 text-xs font-semibold text-cyan-900">
-                            Baseado em {precificacao.analyzedCount} imóvel(is) ativo(s) próximo(s):
-                          </p>
-                          <div className="grid gap-3 sm:grid-cols-3">
-                            {[
-                              { rotulo: 'Diária padrão', preco: precificacao.standardPrice, desc: 'Média local' },
-                              { rotulo: 'Fim de semana', preco: precificacao.weekendPrice, desc: '+25% sugerido' },
-                              { rotulo: 'Alta temporada', preco: precificacao.highSeasonPrice, desc: '+40% sugerido' },
-                            ].map((item) => (
-                              <div key={item.rotulo} className="rounded-xl border border-white bg-white p-3 shadow-sm">
-                                <span className="text-xs font-medium text-slate-500">{item.rotulo}</span>
-                                <strong className="mt-1 block text-base text-slate-900">
-                                  {item.preco ? formatarMoeda(Math.round(item.preco * 100)) : '—'}
-                                </strong>
-                                <span className="block text-[11px] text-slate-400">{item.desc}</span>
-                                <button
-                                  type="button"
-                                  disabled={!item.preco}
-                                  onClick={() => item.preco && atualizarCampo('price_per_night', item.preco.toFixed(2))}
-                                  className="mt-2.5 w-full rounded-lg bg-slate-100 py-1.5 text-xs font-bold text-[#155E75] transition hover:bg-cyan-100 disabled:opacity-40"
-                                >
-                                  Aplicar valor
-                                </button>
-                              </div>
-                            ))}
+                      <p className="mb-3 text-xs font-semibold text-cyan-900">
+                        {precificacao.comparaveis.total > 0
+                          ? `Comparados: ${precificacao.comparaveis.imoveisGoFerias} imóvel(is) GoFérias e ${precificacao.comparaveis.referenciasAirbnb} referência(s) Airbnb.`
+                          : 'Sem comparáveis cadastrados; a sugestão usa seu preço-base atual.'}
+                      </p>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        {[
+                          { rotulo: 'Dias comuns', preco: precificacao.baseSugerida, desc: 'Mediana dos comparáveis' },
+                          { rotulo: 'Finais de semana', preco: precificacao.fimSemanaSugerido, desc: '+15% sugerido' },
+                          { rotulo: 'Feriados / alta temporada', preco: precificacao.feriadoAltaTemporadaSugerido, desc: '+35% sugerido' },
+                        ].map((item) => (
+                          <div key={item.rotulo} className="rounded-xl border border-white bg-white p-3 shadow-sm">
+                            <span className="text-xs font-medium text-slate-500">{item.rotulo}</span>
+                            <strong className="mt-1 block text-base text-slate-900">
+                              {formatarMoeda(Math.round(item.preco * 100))}
+                            </strong>
+                            <span className="block text-[11px] text-slate-400">{item.desc}</span>
+                            <button
+                              type="button"
+                              onClick={() => atualizarCampo('price_per_night', item.preco.toFixed(2))}
+                              className="mt-2.5 w-full rounded-lg bg-slate-100 py-1.5 text-xs font-bold text-[#155E75] transition hover:bg-cyan-100"
+                            >
+                              Aplicar valor
+                            </button>
                           </div>
-                        </>
-                      )}
+                        ))}
+                      </div>
                     </div>
                   )}
                 </div>

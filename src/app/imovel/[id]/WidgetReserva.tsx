@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { calcularDiariasPorPeriodo, type TarifaSazonal } from '@/lib/pricing';
 import ModalAutenticacao from '@/components/ModalAutenticacao';
 
 const WHATSAPP_SUPORTE = '5548991497313';
@@ -84,6 +85,9 @@ export default function WidgetReserva({
   const [imovelCarregadoId, setImovelCarregadoId] = useState<string | null>(null);
   const [tentativaAtualizacao, setTentativaAtualizacao] = useState(0);
   const [erroDisponibilidade, setErroDisponibilidade] = useState('');
+  const [tarifasSazonais, setTarifasSazonais] = useState<TarifaSazonal[]>([]);
+  const [carregandoTarifas, setCarregandoTarifas] = useState(true);
+  const [erroTarifas, setErroTarifas] = useState('');
   const [mensagem, setMensagem] = useState('');
   const [mesAtual, setMesAtual] = useState(() => new Date());
   const [checkIn, setCheckIn] = useState<string | null>(checkInInicial ?? null);
@@ -101,6 +105,25 @@ export default function WidgetReserva({
 
   useEffect(() => {
     let ativo = true;
+
+    const buscarTarifasSazonais = async () => {
+      setCarregandoTarifas(true);
+      setErroTarifas('');
+      try {
+        const { data, error } = await supabase
+          .from('property_seasonal_rates')
+          .select('label, start_date, end_date, nightly_price')
+          .eq('property_id', imovel.id)
+          .order('start_date', { ascending: true });
+        if (error) throw error;
+        if (ativo) setTarifasSazonais(data || []);
+      } catch (error) {
+        console.error('Erro ao carregar tarifas sazonais da reserva:', error);
+        if (ativo) setErroTarifas('Não foi possível validar as tarifas deste imóvel. Tente novamente mais tarde.');
+      } finally {
+        if (ativo) setCarregandoTarifas(false);
+      }
+    };
 
     const buscarDisponibilidade = async () => {
       try {
@@ -131,6 +154,7 @@ export default function WidgetReserva({
       }
     };
 
+    void buscarTarifasSazonais();
     void buscarDisponibilidade();
     return () => {
       ativo = false;
@@ -202,15 +226,34 @@ export default function WidgetReserva({
       : 0;
   const diaria = Number(imovel.price_per_night) || 0;
   const limpeza = Number(imovel.cleaning_fee) || 0;
-  const subtotal = noites * diaria;
+  let calculoDiarias: ReturnType<typeof calcularDiariasPorPeriodo> | null = null;
+  let erroCalculoDiarias = '';
+  if (checkIn && checkOut && noites > 0 && !carregandoTarifas && !erroTarifas) {
+    try {
+      calculoDiarias = calcularDiariasPorPeriodo({
+        checkIn,
+        checkOut,
+        precoBase: diaria,
+        tarifasSazonais,
+      });
+    } catch (error) {
+      erroCalculoDiarias = error instanceof Error ? error.message : 'Não foi possível calcular as diárias.';
+    }
+  }
+  const subtotal = calculoDiarias?.totalDiarias ?? 0;
   const total = subtotal + limpeza;
+  const diariaExibida = calculoDiarias?.mediaPorNoite ?? diaria;
   const formatarMoeda = (valor: number) =>
     valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   const mensagemWhatsApp = `Olá! Tenho dúvidas sobre o imóvel "${imovel.title || 'anúncio GoFérias'}"${checkIn && checkOut ? `, para as datas ${checkIn} a ${checkOut}` : ', ainda estou escolhendo as datas'}.`;
   const linkWhatsApp = `https://wa.me/${WHATSAPP_SUPORTE}?text=${encodeURIComponent(mensagemWhatsApp)}`;
 
   const confirmarReserva = async () => {
-    if (!checkIn || !checkOut || noites <= 0 || disponibilidadeCarregando || erroDisponibilidade) return;
+    if (
+      !checkIn || !checkOut || noites <= 0 ||
+      disponibilidadeCarregando || erroDisponibilidade ||
+      carregandoTarifas || erroTarifas || !calculoDiarias || erroCalculoDiarias
+    ) return;
 
     if (checkIn < hojeStr) {
       setMensagem('A data de check-in não pode estar no passado.');
@@ -335,30 +378,36 @@ export default function WidgetReserva({
         return;
       }
 
-      // Cria a solicitação de reserva aguardando aprovação do anfitrião
-      const { data: reservaCriada, error } = await supabase
-        .from('bookings')
-        .insert([
-          {
-            property_id: imovel.id,
-            guest_id: user.id,
-            check_in: checkIn,
-            check_out: checkOut,
-            nights: noites,
-            cleaning_fee: limpeza,
-            total_price: total,
-            status: 'pending',
-          },
-        ])
-        .select('id')
-        .single();
+      const respostaReserva = await fetch('/api/reservas', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ propertyId: imovel.id, checkIn, checkOut, guests: hospedes }),
+      });
+      const dadosReserva: unknown = await respostaReserva.json().catch(() => null);
+      const bookingId =
+        typeof dadosReserva === 'object' &&
+        dadosReserva !== null &&
+        'bookingId' in dadosReserva &&
+        typeof dadosReserva.bookingId === 'string'
+          ? dadosReserva.bookingId
+          : '';
+      if (!respostaReserva.ok || !bookingId) {
+        const erroReserva =
+          typeof dadosReserva === 'object' &&
+          dadosReserva !== null &&
+          'error' in dadosReserva &&
+          typeof dadosReserva.error === 'string'
+            ? dadosReserva.error
+            : 'Não foi possível solicitar a reserva.';
+        throw new Error(erroReserva);
+      }
 
-      if (error) throw new Error(error.message || 'Erro ao solicitar reserva.');
-      if (!reservaCriada?.id) throw new Error('A reserva foi criada sem retornar seu identificador.');
-
-      const dadosNotif = await notificarReserva(reservaCriada.id, session.access_token);
+      const dadosNotif = await notificarReserva(bookingId, session.access_token);
       const destinoViagens = dadosNotif?.whatsappUrl
-        ? `/viagens?solicitada=1&wa=${encodeURIComponent(dadosNotif.whatsappUrl)}&bookingId=${encodeURIComponent(reservaCriada.id)}`
+        ? `/viagens?solicitada=1&wa=${encodeURIComponent(dadosNotif.whatsappUrl)}&bookingId=${encodeURIComponent(bookingId)}`
         : '/viagens?solicitada=1';
 
       router.push(destinoViagens);
@@ -384,7 +433,7 @@ export default function WidgetReserva({
     <div className="sticky top-28 rounded-2xl border border-gray-200 bg-white p-6 shadow-xl">
       <div className="mb-4 flex items-baseline justify-between">
         <div>
-          <strong className="text-2xl font-bold text-[#222222]">{formatarMoeda(diaria)}</strong>
+          <strong className="text-2xl font-bold text-[#222222]">{formatarMoeda(diariaExibida)}</strong>
           <span className="text-sm text-gray-600"> / noite</span>
         </div>
         <span className="text-xs font-semibold text-gray-500">★ Novo</span>
@@ -478,6 +527,14 @@ export default function WidgetReserva({
           </button>
         </div>
       )}
+      {carregandoTarifas && (
+        <p className="mb-3 text-center text-xs text-gray-500" role="status">Carregando tarifas por data...</p>
+      )}
+      {(erroTarifas || erroCalculoDiarias) && (
+        <p className="mb-3 rounded-lg bg-red-50 p-3 text-xs text-red-800" role="alert">
+          {erroTarifas || erroCalculoDiarias}
+        </p>
+      )}
 
       <div className="mb-3 grid grid-cols-2 overflow-hidden rounded-xl border border-gray-300 text-xs">
         <div className="border-r border-gray-300 p-2.5">
@@ -511,7 +568,10 @@ export default function WidgetReserva({
 
       <button
         type="button"
-        disabled={noites <= 0 || reservando || disponibilidadeCarregando || !!erroDisponibilidade}
+        disabled={
+          noites <= 0 || reservando || disponibilidadeCarregando || !!erroDisponibilidade ||
+          carregandoTarifas || !!erroTarifas || !!erroCalculoDiarias
+        }
         onClick={() => void confirmarReserva()}
         className="w-full rounded-xl bg-[#E87722] py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#d16617] disabled:cursor-not-allowed disabled:bg-gray-300"
       >
@@ -533,7 +593,12 @@ export default function WidgetReserva({
       {noites > 0 && (
         <div className="mt-4 space-y-2 border-t border-gray-200 pt-4 text-sm text-gray-700">
           <div className="flex justify-between">
-            <span>{formatarMoeda(diaria)} × {noites} noite(s)</span>
+            <span>
+              Diárias ({noites} noite(s)
+              {calculoDiarias && calculoDiarias.noitesEspeciais > 0
+                ? `: ${calculoDiarias.noitesNormais} normal(is), ${calculoDiarias.noitesEspeciais} especial(is)`
+                : ''})
+            </span>
             <span>{formatarMoeda(subtotal)}</span>
           </div>
           <div className="flex justify-between">
@@ -548,6 +613,11 @@ export default function WidgetReserva({
             <span>Total da estadia</span>
             <span>{formatarMoeda(total)}</span>
           </div>
+          {calculoDiarias && (
+            <p className="text-right text-xs text-gray-500">
+              Média por noite: {formatarMoeda(calculoDiarias.mediaPorNoite)}
+            </p>
+          )}
           <p className="text-right text-xs text-gray-500">100% repassado ao anfitrião, sem taxas ocultas.</p>
         </div>
       )}
