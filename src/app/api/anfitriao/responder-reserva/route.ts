@@ -1,35 +1,29 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { createAuthenticatedSupabaseClient } from '@/lib/supabase';
 
 export async function POST(request: Request) {
   try {
     const authHeader = request.headers.get('Authorization') || '';
-    const token = authHeader.replace('Bearer ', '').trim();
+    const token = /^Bearer\s+(.+)$/i.exec(authHeader)?.[1]?.trim();
     if (!token) {
       return NextResponse.json({ error: 'Sessão inválida. Faça login novamente.' }, { status: 401 });
     }
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const serviceRoleKey =
+      process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
 
-    if (!serviceRoleKey) {
-      return NextResponse.json(
-        { error: 'Chave SUPABASE_SERVICE_ROLE_KEY não configurada no servidor.' },
-        { status: 500 }
-      );
-    }
-
-    // 1. Identifica o anfitrião logado
-    const supabaseUser = createClient(supabaseUrl, supabaseAnonKey, {
-      global: { headers: { Authorization: `Bearer ${token}` } },
-    });
+    const supabaseUser = createAuthenticatedSupabaseClient(token);
     const { data: { user }, error: authError } = await supabaseUser.auth.getUser();
 
     if (authError || !user) {
       return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
     }
 
+    const supabaseDados = serviceRoleKey
+      ? createClient(supabaseUrl, serviceRoleKey)
+      : supabaseUser;
     const body = await request.json();
     const reservaId = typeof body?.reservaId === 'string' ? body.reservaId.trim() : '';
     const decisao = body?.decisao === 'approved' ? 'approved' : body?.decisao === 'cancelled' ? 'cancelled' : '';
@@ -38,37 +32,43 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Dados da solicitação inválidos.' }, { status: 400 });
     }
 
-    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
-
-    // 2. Busca a reserva e confirma se o usuário logado é o dono do imóvel
-    const { data: reserva } = await supabaseAdmin
+    const { data: reserva, error: erroReserva } = await supabaseDados
       .from('bookings')
       .select('id, property_id')
       .eq('id', reservaId)
-      .single();
+      .maybeSingle();
 
+    if (erroReserva) throw new Error(`Não foi possível consultar a reserva: ${erroReserva.message}`);
     if (!reserva) {
       return NextResponse.json({ error: 'Reserva não encontrada.' }, { status: 404 });
     }
 
-    const { data: imovel } = await supabaseAdmin
+    const { data: imovel, error: erroImovel } = await supabaseDados
       .from('properties')
       .select('owner_id')
       .eq('id', reserva.property_id)
-      .single();
+      .maybeSingle();
 
+    if (erroImovel) throw new Error(`Não foi possível verificar o imóvel: ${erroImovel.message}`);
     if (!imovel || imovel.owner_id !== user.id) {
       return NextResponse.json({ error: 'Você não tem permissão para alterar esta reserva.' }, { status: 403 });
     }
 
-    // 3. Atualiza o status no banco com permissão administrativa
-    const { error: erroUpdate } = await supabaseAdmin
+    const { data: reservaAtualizada, error: erroUpdate } = await supabaseDados
       .from('bookings')
       .update({ status: decisao })
-      .eq('id', reservaId);
+      .eq('id', reservaId)
+      .select('id')
+      .maybeSingle();
 
     if (erroUpdate) {
       throw new Error(erroUpdate.message);
+    }
+    if (!reservaAtualizada) {
+      return NextResponse.json(
+        { error: 'A política RLS do Supabase não permite atualizar esta reserva para o anfitrião.' },
+        { status: 403 }
+      );
     }
 
     return NextResponse.json({ sucesso: true });

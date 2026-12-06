@@ -618,7 +618,7 @@ export default function AreaAnfitriao() {
 
   const resumoFinanceiro = useMemo(() => {
     const reservasValidas = reservas.filter(
-      (reserva) => statusReserva(reserva).categoria !== 'bloqueadas'
+      (reserva) => statusReserva(reserva).categoria === 'confirmadas'
     );
     const totalBruto = reservasValidas.reduce(
       (soma, reserva) => soma + (Number(reserva.total_price) || 0),
@@ -661,10 +661,9 @@ export default function AreaAnfitriao() {
     const inicioMesIso = `${inicioMes.getFullYear()}-${String(inicioMes.getMonth() + 1).padStart(2, '0')}-01`;
     const inicioProximoMesIso = `${inicioProximoMes.getFullYear()}-${String(inicioProximoMes.getMonth() + 1).padStart(2, '0')}-01`;
     const diasNoMes = new Date(agora.getFullYear(), agora.getMonth() + 1, 0).getDate();
-    const reservasValidas = reservas.filter((reserva) => {
-      const categoria = statusReserva(reserva).categoria;
-      return categoria !== 'bloqueadas' && categoria !== 'canceladas';
-    });
+    const reservasValidas = reservas.filter(
+      (reserva) => statusReserva(reserva).categoria === 'confirmadas'
+    );
     const idsImoveisAtivos = new Set(
       imoveis.filter((imovel) => imovel.is_active).map((imovel) => imovel.id)
     );
