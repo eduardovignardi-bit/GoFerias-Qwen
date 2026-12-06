@@ -17,6 +17,7 @@ type Imovel = {
   guests?: number | null;
   price_per_night?: number | string | null;
   cleaning_fee?: number | string | null;
+  instant_book?: boolean | null;
   images?: unknown;
   image_url?: string | null;
 };
@@ -429,6 +430,12 @@ export default function Vitrine() {
                   </button>
                 </div>
                 <div className="p-4">
+                  {imovel.instant_book === true && (
+                    <span className="mb-2 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                      <span aria-hidden="true">⚡</span>
+                      Reserva Instantânea
+                    </span>
+                  )}
                   <p className="text-xs font-semibold uppercase tracking-wide text-[#155E75]">
                     {[imovel.city, imovel.state].filter(Boolean).join(', ') || imovel.location || 'Brasil'}
                   </p>

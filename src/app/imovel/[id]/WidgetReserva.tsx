@@ -16,6 +16,7 @@ type ImovelReservavel = {
   id: string;
   title?: string | null;
   owner_id?: string;
+  instant_book?: boolean | null;
   price_per_night: number | string;
   cleaning_fee?: number | string | null;
     guests?: number | null;
@@ -225,6 +226,77 @@ export default function WidgetReserva({
         return;
       }
 
+      if (imovel.instant_book === true) {
+        const respostaReserva = await fetch('/api/reservas/instantanea', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({ propertyId: imovel.id, checkIn, checkOut, guests: hospedes }),
+        });
+        const dadosReserva: unknown = await respostaReserva.json().catch(() => null);
+        const bookingId =
+          typeof dadosReserva === 'object' &&
+          dadosReserva !== null &&
+          'bookingId' in dadosReserva &&
+          typeof dadosReserva.bookingId === 'string'
+            ? dadosReserva.bookingId
+            : '';
+        if (!respostaReserva.ok || !bookingId) {
+          const erroReserva =
+            typeof dadosReserva === 'object' &&
+            dadosReserva !== null &&
+            'error' in dadosReserva &&
+            typeof dadosReserva.error === 'string'
+              ? dadosReserva.error
+              : 'Não foi possível criar a reserva instantânea.';
+          throw new Error(erroReserva);
+        }
+
+        let erroPagamento = 'Não foi possível iniciar o pagamento.';
+        try {
+          const respostaPagamento = await fetch('/api/checkout/reserva', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ bookingId, propertyId: imovel.id }),
+          });
+          const dadosPagamento: unknown = await respostaPagamento.json().catch(() => null);
+          const checkoutUrl =
+            typeof dadosPagamento === 'object' &&
+            dadosPagamento !== null &&
+            'init_point' in dadosPagamento &&
+            typeof dadosPagamento.init_point === 'string'
+              ? dadosPagamento.init_point
+              : '';
+          if (!respostaPagamento.ok || !checkoutUrl) {
+            erroPagamento =
+              typeof dadosPagamento === 'object' &&
+              dadosPagamento !== null &&
+              'error' in dadosPagamento &&
+              typeof dadosPagamento.error === 'string'
+                ? dadosPagamento.error
+                : erroPagamento;
+            throw new Error(erroPagamento);
+          }
+          window.location.href = checkoutUrl;
+        } catch (error) {
+          const respostaCancelamento = await fetch('/api/reservas/instantanea', {
+            method: 'DELETE',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${session.access_token}`,
+            },
+            body: JSON.stringify({ bookingId }),
+          }).catch(() => null);
+          if (!respostaCancelamento?.ok) {
+            console.error('Não foi possível cancelar a reserva instantânea sem pagamento.');
+          }
+          throw error;
+        }
+        return;
+      }
+
       // Cria a solicitação de reserva aguardando aprovação do anfitrião
       const { error } = await supabase
         .from('bookings')
@@ -241,9 +313,7 @@ export default function WidgetReserva({
           },
         ]);
 
-      if (error) {
-        throw new Error(error.message || 'Erro ao solicitar reserva.');
-      }
+      if (error) throw new Error(error.message || 'Erro ao solicitar reserva.');
 
       // Dispara e-mail para o anfitrião e gera link do WhatsApp
       const respNotif = await fetch('/api/notificar-reserva', {
@@ -417,7 +487,11 @@ export default function WidgetReserva({
         onClick={() => void confirmarReserva()}
         className="w-full rounded-xl bg-[#E87722] py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#d16617] disabled:cursor-not-allowed disabled:bg-gray-300"
       >
-        {reservando ? 'Enviando solicitação...' : noites > 0 ? 'Solicitar reserva' : 'Selecione as datas'}
+        {reservando
+          ? imovel.instant_book ? 'Abrindo pagamento...' : 'Enviando solicitação...'
+          : noites > 0
+            ? imovel.instant_book ? 'Reservar e pagar agora' : 'Solicitar reserva'
+            : 'Selecione as datas'}
       </button>
       <a
         href={linkWhatsApp}

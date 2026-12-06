@@ -23,6 +23,7 @@ type Imovel = {
   bedrooms?: number | null;
   beds?: number | null;
   bathrooms?: number | null;
+  instant_book?: boolean | null;
   price_per_night: number | string;
   cleaning_fee?: number | string | null;
   description?: string | null;
@@ -240,6 +241,12 @@ export default function ConteudoImovel({
           <span aria-hidden="true">✓</span>
           Imóvel Verificado · Atendimento Direto
         </span>
+        {imovel.instant_book === true && (
+          <span className="mb-6 ml-2 inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
+            <span aria-hidden="true">⚡</span>
+            Reserva Instantânea
+          </span>
+        )}
 
         {fotos.length > 0 && (
           <div className="relative mb-10 grid h-[320px] grid-cols-1 gap-2 overflow-hidden rounded-2xl bg-gray-100 sm:h-[420px] md:grid-cols-4">

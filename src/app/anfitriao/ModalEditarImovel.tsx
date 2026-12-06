@@ -25,6 +25,7 @@ type Imovel = {
   cleaning_fee?: number | string | null;
   images?: unknown;
   image_url?: string | null;
+  instant_book?: boolean | null;
   plan_type?: 'free' | 'monthly_fixed' | 'commission_5' | 'admin_override' | null;
   ical_url?: string | null;
   external_ical_url?: string | null;
@@ -49,6 +50,7 @@ type FormularioImovel = {
   price_per_night: string;
   cleaning_fee: string;
   images: string[];
+  instant_book: boolean;
 };
 
 type AbaFormulario = 'basicas' | 'localizacao' | 'fotos' | 'precos' | 'sincronizacao';
@@ -106,6 +108,7 @@ export default function ModalEditarImovel({
     price_per_night: String(imovel.price_per_night ?? ''),
     cleaning_fee: String(imovel.cleaning_fee ?? 0),
     images: obterFotos(imovel),
+    instant_book: imovel.instant_book ?? false,
   });
   const [abaAtiva, setAbaAtiva] = useState<AbaFormulario>('basicas');
   const [salvando, setSalvando] = useState(false);
@@ -387,6 +390,7 @@ export default function ModalEditarImovel({
           images: fotos,
           description: descricao,
           ical_url: icalUrl.trim() || null,
+          instant_book: form.instant_book,
         })
         .eq('id', form.id)
         .eq('owner_id', session.user.id)
@@ -505,6 +509,31 @@ export default function ModalEditarImovel({
                       </label>
                     ))}
                   </div>
+
+                  <label
+                    htmlFor="instant-book"
+                    className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition ${
+                      form.instant_book
+                        ? 'border-amber-300 bg-amber-50'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <input
+                      id="instant-book"
+                      type="checkbox"
+                      checked={form.instant_book}
+                      onChange={(evento) =>
+                        setForm((atual) => ({ ...atual, instant_book: evento.target.checked }))
+                      }
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                    />
+                    <span>
+                      <span className="block text-sm font-bold text-slate-900">Reserva Instantânea</span>
+                      <span className="mt-1 block text-xs leading-5 text-slate-600">
+                        O hóspede paga na hora sem precisar de aprovação manual.
+                      </span>
+                    </span>
+                  </label>
 
                   <div>
                     <span className="mb-2 block text-sm font-semibold text-slate-700">
