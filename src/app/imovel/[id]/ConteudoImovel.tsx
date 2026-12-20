@@ -3,6 +3,7 @@
 import ComodidadesImovel, { extrairComodidadesDaDescricao } from './ComodidadesImovel';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { supabase } from '@/lib/supabase';
 import LogoGoFerias from '@/components/LogoGoFerias';
 import WidgetReserva from './WidgetReserva';
@@ -12,13 +13,10 @@ type Imovel = {
   title?: string | null;
   images?: unknown;
   image_url?: string | null;
-  street?: string | null;
-  street_number?: string | null;
   city?: string | null;
   state?: string | null;
-  cep?: string | null;
-  location?: string | null;
   neighborhood?: string | null;
+  owner_id?: string | null;
   guests?: number | null;
   bedrooms?: number | null;
   beds?: number | null;
@@ -48,6 +46,23 @@ type AvaliacaoImovel = {
 type Coordenadas = {
   lat: number;
   lon: number;
+};
+
+type EnderecoPrivado = {
+  street: string | null;
+  street_number: string | null;
+  cep: string | null;
+};
+
+type AnfitriaoVerificado = {
+  nome: string;
+  foto: string;
+};
+
+type ResultadoMapa = {
+  imovelId: string;
+  coordenadas: Coordenadas | null;
+  erro: string | null;
 };
 
 function coordenadasValidas(lat: unknown, lon: unknown): Coordenadas | null {
@@ -82,7 +97,15 @@ export default function ConteudoImovel({
   buscaInicial?: { checkIn?: string; checkOut?: string; guests?: string };
 }) {
   const [resultado, setResultado] = useState<ResultadoImovel | null>(null);
-  const [coords, setCoords] = useState<Coordenadas>({ lat: -27.5954, lon: -48.548 });
+  const [resultadoMapa, setResultadoMapa] = useState<ResultadoMapa | null>(null);
+  const [resultadoEnderecoPrivado, setResultadoEnderecoPrivado] = useState<{
+    propertyId: string;
+    endereco: EnderecoPrivado;
+  } | null>(null);
+  const [resultadoAnfitriaoVerificado, setResultadoAnfitriaoVerificado] = useState<{
+    propertyId: string;
+    anfitriao: AnfitriaoVerificado;
+  } | null>(null);
   const [verTodasFotos, setVerTodasFotos] = useState(false);
   const [tentativa, setTentativa] = useState(0);
   const [resultadoAvaliacoes, setResultadoAvaliacoes] = useState<{
@@ -98,7 +121,7 @@ export default function ConteudoImovel({
       try {
         const { data, error } = await supabase
           .from('properties')
-          .select('*')
+          .select('id, title, description, images, image_url, city, state, neighborhood, owner_id, guests, bedrooms, beds, bathrooms, instant_book, price_per_night, cleaning_fee')
           .eq('id', imovelId)
           .maybeSingle();
 
@@ -136,21 +159,44 @@ export default function ConteudoImovel({
     resultadoAvaliacoes?.propertyId === imovelId && resultadoAvaliacoes.erro;
   const avaliacoes =
     resultadoAvaliacoes?.propertyId === imovelId ? resultadoAvaliacoes.avaliacoes : [];
+  const enderecoPrivado =
+    resultadoEnderecoPrivado?.propertyId === imovelId ? resultadoEnderecoPrivado.endereco : null;
+  const anfitriaoVerificado =
+    resultadoAnfitriaoVerificado?.propertyId === imovelId
+      ? resultadoAnfitriaoVerificado.anfitriao
+      : null;
 
   useEffect(() => {
     if (!imovel) return;
 
     let ativo = true;
-    const buscaMapa =
-      imovel.street && imovel.city
-        ? `${imovel.street}, ${imovel.city}, ${imovel.state || ''}, Brasil`
-        : imovel.cep || imovel.location || '';
+    const parametros = new URLSearchParams({
+      bairro: imovel.neighborhood?.trim() || '',
+      cidade: imovel.city?.trim() || '',
+      estado: imovel.state?.trim() || '',
+    });
 
-    if (!buscaMapa) return;
+    if (!imovel.city?.trim()) {
+      const buscaAlternativa = [
+        imovel.neighborhood,
+        imovel.state,
+        'Brasil',
+      ]
+        .map((parte) => parte?.trim())
+        .filter(Boolean)
+        .join(', ');
+      if (buscaAlternativa) parametros.set('q', buscaAlternativa);
+    }
+
+    if (!imovel.neighborhood?.trim() && !imovel.city?.trim()) {
+      return () => {
+        ativo = false;
+      };
+    }
 
     const buscarCoordenadas = async () => {
       try {
-        const response = await fetch(`/api/mapa?q=${encodeURIComponent(buscaMapa)}`);
+        const response = await fetch(`/api/mapa?${parametros.toString()}`);
         if (!response.ok) throw new Error(`Falha ao localizar o imóvel (HTTP ${response.status}).`);
 
         const geo: unknown = await response.json();
@@ -160,9 +206,18 @@ export default function ConteudoImovel({
 
         const coordenadas = coordenadasValidas(geo.lat, geo.lon);
         if (!coordenadas) throw new Error('Coordenadas inválidas para este imóvel.');
-        if (ativo) setCoords(coordenadas);
+        if (ativo) {
+          setResultadoMapa({ imovelId: imovel.id, coordenadas, erro: null });
+        }
       } catch (error) {
-        if (ativo) console.error('Erro ao localizar imóvel no mapa:', error);
+        if (ativo) {
+          console.error('Erro ao localizar imóvel no mapa:', error);
+          setResultadoMapa({
+            imovelId: imovel.id,
+            coordenadas: null,
+            erro: 'Não foi possível localizar este endereço no mapa.',
+          });
+        }
       }
     };
 
@@ -171,6 +226,54 @@ export default function ConteudoImovel({
       ativo = false;
     };
   }, [imovel]);
+
+  useEffect(() => {
+    let ativo = true;
+    const { data: authListener } = supabase.auth.onAuthStateChange((_evento, sessao) => {
+      if (!sessao) setResultadoEnderecoPrivado(null);
+    });
+
+    const buscarDadosRestritos = async () => {
+      try {
+        const { data: sessao, error: erroSessao } = await supabase.auth.getUser();
+        if (erroSessao) throw erroSessao;
+        if (sessao.user) {
+          const { data, error } = await supabase.rpc('get_property_private_address', {
+            p_property_id: imovelId,
+          });
+          if (error) throw error;
+          if (ativo && Array.isArray(data) && data.length > 0) {
+            setResultadoEnderecoPrivado({
+              propertyId: imovelId,
+              endereco: data[0] as EnderecoPrivado,
+            });
+          }
+        }
+
+        const resposta = await fetch(`/api/imovel/${encodeURIComponent(imovelId)}/anfitriao-verificado`);
+        if (!resposta.ok) throw new Error(`Falha ao carregar dados do anfitrião (HTTP ${resposta.status}).`);
+        const dados: unknown = await resposta.json();
+        if (
+          ativo && typeof dados === 'object' && dados !== null &&
+          'nome' in dados && typeof dados.nome === 'string' &&
+          'foto' in dados && typeof dados.foto === 'string'
+        ) {
+          setResultadoAnfitriaoVerificado({
+            propertyId: imovelId,
+            anfitriao: { nome: dados.nome, foto: dados.foto },
+          });
+        }
+      } catch (error) {
+        if (ativo) console.error('Erro ao carregar informações restritas do imóvel:', error);
+      }
+    };
+
+    void buscarDadosRestritos();
+    return () => {
+      ativo = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, [imovelId]);
 
   useEffect(() => {
     let ativo = true;
@@ -258,16 +361,24 @@ export default function ConteudoImovel({
       ? avaliacoes.reduce((total, avaliacao) => total + Number(avaliacao.rating), 0) / avaliacoes.length
       : 0;
 
-  const bbox = [
-    coords.lon - 0.015,
-    coords.lat - 0.015,
-    coords.lon + 0.015,
-    coords.lat + 0.015,
-  ].join(',');
-  const urlMapa = new URL('https://www.openstreetmap.org/export/embed.html');
-  urlMapa.searchParams.set('bbox', bbox);
-  urlMapa.searchParams.set('layer', 'mapnik');
-  urlMapa.searchParams.set('marker', `${coords.lat},${coords.lon}`);
+  const resultadoMapaAtual =
+    resultadoMapa?.imovelId === imovel.id ? resultadoMapa : null;
+  const coords = resultadoMapaAtual?.coordenadas ?? null;
+  const temEnderecoMapa = Boolean(imovel.neighborhood?.trim() || imovel.city?.trim());
+  const urlMapa = coords
+    ? new URL('https://www.openstreetmap.org/export/embed.html')
+    : null;
+  if (urlMapa && coords) {
+    const bbox = [
+      coords.lon - 0.015,
+      coords.lat - 0.015,
+      coords.lon + 0.015,
+      coords.lat + 0.015,
+    ].join(',');
+    urlMapa.searchParams.set('bbox', bbox);
+    urlMapa.searchParams.set('layer', 'mapnik');
+    urlMapa.searchParams.set('marker', `${coords.lat},${coords.lon}`);
+  }
 
   return (
     <div className="min-h-screen bg-white font-sans text-[#222222]">
@@ -288,13 +399,15 @@ export default function ConteudoImovel({
         </h1>
         <p className="mb-6 mt-1 text-sm font-medium text-gray-600 underline">
           {imovel.neighborhood ? `${imovel.neighborhood}, ` : ''}
-          {imovel.location} {imovel.cep ? `· CEP ${imovel.cep}` : ''}
+          {imovel.city}
         </p>
         <div className="mb-6 flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
-            <span aria-hidden="true">✓</span>
-            Imóvel Verificado · Atendimento Direto
-          </span>
+          {anfitriaoVerificado && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
+              <span aria-hidden="true">✓</span>
+              Identidade do anfitrião verificada
+            </span>
+          )}
           {imovel.instant_book === true && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
               <span aria-hidden="true">⚡</span>
@@ -369,17 +482,30 @@ export default function ConteudoImovel({
             <section>
               <h2 className="mb-1 text-lg font-semibold">Onde você estará</h2>
               <p className="mb-4 text-sm text-gray-600">
-                {imovel.street ? `${imovel.street}, ${imovel.street_number || 'S/N'} - ` : ''}
-                {imovel.neighborhood ? `${imovel.neighborhood}, ` : ''}
-                {imovel.location}
+                {[imovel.neighborhood, imovel.city].filter(Boolean).join(', ')}
               </p>
+              {enderecoPrivado && (
+                <p className="mb-4 text-sm text-gray-600">
+                  Endereço completo: {[enderecoPrivado.street, enderecoPrivado.street_number, enderecoPrivado.cep]
+                    .filter(Boolean).join(', ')}
+                </p>
+              )}
               <div className="h-80 overflow-hidden rounded-2xl border border-gray-200 bg-gray-100">
-                <iframe
-                  title="Localização aproximada do imóvel"
-                  loading="lazy"
-                  className="h-full w-full border-0"
-                  src={urlMapa.toString()}
-                />
+                {urlMapa ? (
+                  <iframe
+                    title="Localização aproximada do imóvel"
+                    loading="lazy"
+                    className="h-full w-full border-0"
+                    src={urlMapa.toString()}
+                  />
+                ) : (
+                  <p className="flex h-full items-center justify-center px-6 text-center text-sm text-gray-600" role="status">
+                    {resultadoMapaAtual?.erro ||
+                      (temEnderecoMapa
+                        ? 'Localizando o endereço do imóvel...'
+                        : 'Endereço do imóvel não informado.')}
+                  </p>
+                )}
               </div>
             </section>
 
@@ -421,6 +547,22 @@ export default function ConteudoImovel({
               checkOutInicial={buscaInicial?.checkOut}
               hospedesIniciais={buscaInicial?.guests}
             />
+            {anfitriaoVerificado && (
+              <section className="mt-5 flex items-center gap-3 rounded-2xl border border-gray-200 p-4">
+                <Image
+                  src={anfitriaoVerificado.foto}
+                  alt={`Foto de ${anfitriaoVerificado.nome}`}
+                  width={56}
+                  height={56}
+                  unoptimized
+                  className="h-14 w-14 rounded-full object-cover"
+                />
+                <div>
+                  <p className="text-xs text-gray-500">Anfitrião verificado</p>
+                  <p className="font-semibold text-gray-900">{anfitriaoVerificado.nome}</p>
+                </div>
+              </section>
+            )}
           </div>
         </div>
       </main>

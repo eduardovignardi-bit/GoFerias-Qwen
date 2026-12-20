@@ -6,6 +6,11 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import LogoGoFerias from '@/components/LogoGoFerias';
 
+function formatarDataCurta(valor: string): string {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor.slice(0, 10));
+  return partes ? `${partes[3]}/${partes[2]}/${partes[1]}` : 'Data inválida';
+}
+
 export default function MinhasViagens() {
   const router = useRouter();
   const [viagens, setViagens] = useState<any[]>([]);
@@ -85,10 +90,9 @@ export default function MinhasViagens() {
           properties (
             id,
             title,
-            location,
-            street,
-            street_number,
             neighborhood,
+            city,
+            state,
             image_url,
             images
           )
@@ -99,7 +103,18 @@ export default function MinhasViagens() {
         .order('check_in', { ascending: true });
 
       if (error) throw error;
-      const listaViagens = data || [];
+      const listaViagens = await Promise.all((data || []).map(async (reserva) => {
+        const status = String(reserva.status || '').toLowerCase();
+        if (!['confirmed', 'paid'].includes(status) || !reserva.properties?.id) return reserva;
+        const { data: endereco, error: erroEndereco } = await supabase.rpc('get_property_private_address', {
+          p_property_id: reserva.properties.id,
+        });
+        if (erroEndereco) {
+          console.error('Erro ao carregar endereço de reserva confirmada:', erroEndereco);
+          return reserva;
+        }
+        return { ...reserva, enderecoPrivado: Array.isArray(endereco) ? endereco[0] : null };
+      }));
       setViagens(listaViagens);
 
       const bookingIds = listaViagens.map((reserva) => reserva.id).filter(Boolean);
@@ -373,23 +388,27 @@ export default function MinhasViagens() {
                     </div>
 
                     <div className="p-5">
-                      <p className="text-xs font-semibold text-gray-500 uppercase">{imovel.location}</p>
+                      <p className="text-xs font-semibold text-gray-500 uppercase">
+                        {[imovel.neighborhood, imovel.city, imovel.state].filter(Boolean).join(', ')}
+                      </p>
                       <h3 className="font-bold text-lg text-gray-900 mt-0.5 line-clamp-1">{imovel.title}</h3>
 
                       <div className="grid grid-cols-2 gap-3 my-4 p-3 bg-gray-50 rounded-xl border border-gray-100 text-xs">
                         <div>
                           <span className="block text-gray-400 font-semibold">Check-in</span>
-                          <strong className="text-gray-900 text-sm">{reserva.check_in}</strong>
+                          <strong className="text-gray-900 text-sm">{formatarDataCurta(reserva.check_in)}</strong>
                         </div>
                         <div className="border-l border-gray-200 pl-3">
                           <span className="block text-gray-400 font-semibold">Checkout</span>
-                          <strong className="text-gray-900 text-sm">{reserva.check_out}</strong>
+                          <strong className="text-gray-900 text-sm">{formatarDataCurta(reserva.check_out)}</strong>
                         </div>
                       </div>
 
-                      {jaPago && imovel.street && (
+                      {jaPago && reserva.enderecoPrivado && (
                         <p className="text-xs text-gray-600">
-                          <strong>Endereço completo:</strong> {imovel.street}, {imovel.street_number || 'S/N'} - {imovel.neighborhood}
+                          <strong>Endereço completo:</strong>{' '}
+                          {[reserva.enderecoPrivado.street, reserva.enderecoPrivado.street_number, reserva.enderecoPrivado.cep]
+                            .filter(Boolean).join(', ')}
                         </p>
                       )}
 

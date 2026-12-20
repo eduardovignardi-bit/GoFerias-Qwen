@@ -156,7 +156,7 @@ function ConteudoPaginaAdminImportar() {
   const [erroGeral, setErroGeral] = useState('');
   const [resultados, setResultados] = useState<ResultadoItem[]>([]);
 
-  const [meusImoveisAdmin, setMeusImoveisAdmin] = useState<{ id: string; title: string; location: string }[]>([]);
+  const [meusImoveisAdmin, setMeusImoveisAdmin] = useState<{ id: string; title: string; neighborhood: string | null; city: string | null }[]>([]);
   const [imovelTransferindo, setImovelTransferindo] = useState<{ id: string; title: string } | null>(null);
   const [emailDestino, setEmailDestino] = useState('');
   const [transferindo, setTransferindo] = useState(false);
@@ -512,7 +512,7 @@ function ConteudoPaginaAdminImportar() {
     if (!session) return;
     const { data } = await supabase
       .from('properties')
-      .select('id, title, location')
+      .select('id, title, neighborhood, city')
       .eq('owner_id', session.user.id)
       .order('created_at', { ascending: false });
     if (data) setMeusImoveisAdmin(data);
@@ -1005,7 +1005,7 @@ function ConteudoPaginaAdminImportar() {
               <div key={imv.id} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4">
                 <div>
                   <p className="text-sm font-bold text-slate-900">{imv.title}</p>
-                  <p className="text-xs text-slate-500">{imv.location}</p>
+                  <p className="text-xs text-slate-500">{[imv.neighborhood, imv.city].filter(Boolean).join(', ')}</p>
                 </div>
                 <button
                   type="button"

@@ -16,7 +16,7 @@ type PeriodoOcupado = {
 type ImovelReservavel = {
   id: string;
   title?: string | null;
-  owner_id?: string;
+  owner_id?: string | null;
   instant_book?: boolean | null;
   price_per_night: number | string;
   cleaning_fee?: number | string | null;
@@ -65,6 +65,11 @@ function obterDataHojeLocal(): string {
   const mes = String(agora.getMonth() + 1).padStart(2, '0');
   const dia = String(agora.getDate()).padStart(2, '0');
   return `${ano}-${mes}-${dia}`;
+}
+
+function formatarDataCurta(valor: string | null): string {
+  const partes = valor && /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor);
+  return partes ? `${partes[3]}/${partes[2]}/${partes[1]}` : 'Selecione';
 }
 
 export default function WidgetReserva({
@@ -242,10 +247,12 @@ export default function WidgetReserva({
   }
   const subtotal = calculoDiarias?.totalDiarias ?? 0;
   const total = subtotal + limpeza;
-  const diariaExibida = calculoDiarias?.mediaPorNoite ?? diaria;
+  const diariaExibida = calculoDiarias && noites > 0
+    ? (subtotal + limpeza) / noites
+    : diaria;
   const formatarMoeda = (valor: number) =>
     valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-  const mensagemWhatsApp = `Olá! Tenho dúvidas sobre o imóvel "${imovel.title || 'anúncio GoFérias'}"${checkIn && checkOut ? `, para as datas ${checkIn} a ${checkOut}` : ', ainda estou escolhendo as datas'}.`;
+  const mensagemWhatsApp = `Olá! Tenho dúvidas sobre o imóvel "${imovel.title || 'anúncio GoFérias'}"${checkIn && checkOut ? `, para as datas ${formatarDataCurta(checkIn)} a ${formatarDataCurta(checkOut)}` : ', ainda estou escolhendo as datas'}.`;
   const linkWhatsApp = `https://wa.me/${WHATSAPP_SUPORTE}?text=${encodeURIComponent(mensagemWhatsApp)}`;
 
   const confirmarReserva = async () => {
@@ -436,7 +443,6 @@ export default function WidgetReserva({
           <strong className="text-2xl font-bold text-[#222222]">{formatarMoeda(diariaExibida)}</strong>
           <span className="text-sm text-gray-600"> / noite</span>
         </div>
-        <span className="text-xs font-semibold text-gray-500">★ Novo</span>
       </div>
 
       <div className="mb-3 flex justify-center gap-3 text-[11px]" aria-label="Legenda de disponibilidade">
@@ -539,11 +545,11 @@ export default function WidgetReserva({
       <div className="mb-3 grid grid-cols-2 overflow-hidden rounded-xl border border-gray-300 text-xs">
         <div className="border-r border-gray-300 p-2.5">
           <span className="block text-[10px] font-bold uppercase text-gray-500">Check-in</span>
-          <span className="font-medium text-gray-900">{checkIn || 'Selecione'}</span>
+          <span className="font-medium text-gray-900">{formatarDataCurta(checkIn)}</span>
         </div>
         <div className="p-2.5">
           <span className="block text-[10px] font-bold uppercase text-gray-500">Check-out</span>
-          <span className="font-medium text-gray-900">{checkOut || 'Selecione'}</span>
+          <span className="font-medium text-gray-900">{formatarDataCurta(checkOut)}</span>
         </div>
       </div>
 
@@ -615,7 +621,7 @@ export default function WidgetReserva({
           </div>
           {calculoDiarias && (
             <p className="text-right text-xs text-gray-500">
-              Média por noite: {formatarMoeda(calculoDiarias.mediaPorNoite)}
+              Média por noite (inclui limpeza): {formatarMoeda((subtotal + limpeza) / noites)}
             </p>
           )}
           <p className="text-right text-xs text-gray-500">100% repassado ao anfitrião, sem taxas ocultas.</p>

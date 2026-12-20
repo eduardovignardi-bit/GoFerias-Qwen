@@ -15,59 +15,21 @@ type Coordenadas = {
 type Imovel = {
   id: string;
   title?: string | null;
-  location?: string | null;
-  street?: string | null;
+  neighborhood?: string | null;
   city?: string | null;
   state?: string | null;
-  cep?: string | null;
-  latitude?: number | string | null;
-  longitude?: number | string | null;
-  lat?: number | string | null;
-  lon?: number | string | null;
   price_per_night?: number | string | null;
   cleaning_fee?: number | string | null;
   images?: unknown;
   [key: string]: unknown;
 };
 
+type ReviewNota = { property_id: string; rating: number | string };
+
 const COORDENADAS_PADRAO: Coordenadas = { lat: -27.5954, lon: -48.548 };
 
-function coordenadasValidas(lat: unknown, lon: unknown): Coordenadas | null {
-  if ((typeof lat !== 'number' && typeof lat !== 'string') ||
-      (typeof lon !== 'number' && typeof lon !== 'string') ||
-      String(lat).trim() === '' ||
-      String(lon).trim() === '') {
-    return null;
-  }
-
-  const latitude = Number(lat);
-  const longitude = Number(lon);
-  if (
-    !Number.isFinite(latitude) ||
-    !Number.isFinite(longitude) ||
-    latitude < -90 ||
-    latitude > 90 ||
-    longitude < -180 ||
-    longitude > 180
-  ) {
-    return null;
-  }
-
-  return { lat: latitude, lon: longitude };
-}
-
-function obterCoordenadasImovel(imovel: Imovel): Coordenadas | null {
-  return (
-    coordenadasValidas(imovel.latitude, imovel.longitude) ||
-    coordenadasValidas(imovel.lat, imovel.lon)
-  );
-}
-
 function obterEnderecoImovel(imovel: Imovel): string {
-  if (imovel.street && imovel.city) {
-    return [imovel.street, imovel.city, imovel.state, 'Brasil'].filter(Boolean).join(', ');
-  }
-  return imovel.cep || imovel.location || '';
+  return [imovel.neighborhood, imovel.city, imovel.state, 'Brasil'].filter(Boolean).join(', ');
 }
 
 export default function Marketplace() {
@@ -80,11 +42,41 @@ export default function Marketplace() {
   const [erroMapa, setErroMapa] = useState('');
   const requisicaoMapa = useRef(0);
   const [emailUsuario, setEmailUsuario] = useState<string | null>(null);
+  const [usuarioAutenticado, setUsuarioAutenticado] = useState(false);
+  const [rotaMinhaConta, setRotaMinhaConta] = useState('/viagens');
+  const [autenticacaoCarregada, setAutenticacaoCarregada] = useState(false);
+  const [notasPorImovel, setNotasPorImovel] = useState<Record<string, { media: number; quantidade: number }>>({});
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
-      setEmailUsuario(data.user?.email ?? null);
+    let ativo = true;
+    let sequencia = 0;
+    const definirUsuario = (session: { user: { id: string; email?: string } } | null) => {
+      const atual = ++sequencia;
+      setUsuarioAutenticado(Boolean(session));
+      setEmailUsuario(session?.user.email ?? null);
+      setRotaMinhaConta('/viagens');
+      setAutenticacaoCarregada(true);
+      if (!session) return;
+      void supabase.from('profiles').select('role').eq('id', session.user.id).maybeSingle()
+        .then(({ data, error }) => {
+          if (!ativo || atual !== sequencia) return;
+          if (error) {
+            console.error('Erro ao carregar perfil no marketplace:', error);
+            return;
+          }
+          setRotaMinhaConta(data?.role === 'host' ? '/anfitriao' : '/viagens');
+        });
+    };
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (!ativo) return;
+      if (error) console.error('Erro ao verificar autenticação no marketplace:', error);
+      definirUsuario(data.session);
     });
+    const { data: listener } = supabase.auth.onAuthStateChange((_evento, session) => definirUsuario(session));
+    return () => {
+      ativo = false;
+      listener.subscription.unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -94,7 +86,7 @@ export default function Marketplace() {
       try {
         const { data, error } = await supabase
           .from('properties')
-          .select('*')
+          .select('id, title, neighborhood, city, state, price_per_night, cleaning_fee, images, image_url')
           .eq('is_active', true)
           .order('created_at', { ascending: false });
 
@@ -103,14 +95,31 @@ export default function Marketplace() {
 
         const lista = (data || []) as Imovel[];
         setImoveis(lista);
+        if (lista.length > 0) {
+          const { data: reviews, error: erroReviews } = await supabase
+            .from('reviews')
+            .select('property_id, rating')
+            .in('property_id', lista.map((imovel) => imovel.id));
+          if (erroReviews) throw erroReviews;
+          const somaNotas: Record<string, { total: number; quantidade: number }> = {};
+          for (const review of (reviews || []) as ReviewNota[]) {
+            const rating = Number(review.rating);
+            if (!Number.isFinite(rating) || rating < 1 || rating > 5) continue;
+            const soma = somaNotas[review.property_id] || { total: 0, quantidade: 0 };
+            soma.total += rating;
+            soma.quantidade += 1;
+            somaNotas[review.property_id] = soma;
+          }
+          setNotasPorImovel(Object.fromEntries(
+            Object.entries(somaNotas).map(([id, soma]) => [
+              id,
+              { media: soma.total / soma.quantidade, quantidade: soma.quantidade },
+            ])
+          ));
+        }
         const primeiro = lista[0];
         if (primeiro) {
-          const coordenadas = obterCoordenadasImovel(primeiro);
-          if (coordenadas) {
-            setCoordsMapa(coordenadas);
-          } else {
-            setTermoMapa(obterEnderecoImovel(primeiro));
-          }
+          setTermoMapa(obterEnderecoImovel(primeiro));
         }
       } catch (error) {
         if (ativo) console.error('Erro ao buscar imóveis:', error);
@@ -137,14 +146,20 @@ export default function Marketplace() {
         }
 
         const dados: unknown = await response.json();
-        if (!dados || typeof dados !== 'object' || !('lat' in dados) || !('lon' in dados)) {
-          throw new Error('A resposta do serviço de mapas não contém coordenadas válidas.');
-        }
-
-        const coordenadas = coordenadasValidas(dados.lat, dados.lon);
+        const coordenadas = dados && typeof dados === 'object' && 'lat' in dados && 'lon' in dados
+          ? {
+              lat: Number(dados.lat),
+              lon: Number(dados.lon),
+            }
+          : null;
         if (!coordenadas) {
           throw new Error('O serviço de mapas retornou coordenadas inválidas.');
         }
+        if (
+          !Number.isFinite(coordenadas.lat) || !Number.isFinite(coordenadas.lon) ||
+          coordenadas.lat < -90 || coordenadas.lat > 90 ||
+          coordenadas.lon < -180 || coordenadas.lon > 180
+        ) throw new Error('O serviço de mapas retornou coordenadas inválidas.');
 
         if (idRequisicao === requisicaoMapa.current) {
           setCoordsMapa(coordenadas);
@@ -162,15 +177,6 @@ export default function Marketplace() {
   }, [termoMapa]);
 
   const selecionarImovelNoMapa = (imovel: Imovel) => {
-    const coordenadas = obterCoordenadasImovel(imovel);
-    if (coordenadas) {
-      requisicaoMapa.current++;
-      setCoordsMapa(coordenadas);
-      setTermoMapa('');
-      setErroMapa('');
-      return;
-    }
-
     const endereco = obterEnderecoImovel(imovel);
     if (endereco) setTermoMapa(endereco);
   };
@@ -179,7 +185,8 @@ export default function Marketplace() {
     const termoBusca = busca.toLocaleLowerCase();
     return (
       (imovel.title || '').toLocaleLowerCase().includes(termoBusca) ||
-      (imovel.location || '').toLocaleLowerCase().includes(termoBusca)
+      (imovel.neighborhood || '').toLocaleLowerCase().includes(termoBusca) ||
+      (imovel.city || '').toLocaleLowerCase().includes(termoBusca)
     );
   });
 
@@ -220,9 +227,15 @@ export default function Marketplace() {
           </div>
 
           <nav className="flex items-center gap-1 sm:gap-4" aria-label="Navegação principal">
-            <Link href="/viagens" className="rounded-full px-2.5 py-2 text-xs font-semibold text-gray-800 transition hover:bg-gray-100 sm:px-3.5 sm:text-sm">
-              Minhas Viagens
-            </Link>
+            {autenticacaoCarregada && usuarioAutenticado ? (
+              <Link href={rotaMinhaConta} className="rounded-full px-2.5 py-2 text-xs font-semibold text-gray-800 transition hover:bg-gray-100 sm:px-3.5 sm:text-sm">
+                Minha conta
+              </Link>
+            ) : (
+              <Link href="/login" className="rounded-full px-2.5 py-2 text-xs font-semibold text-gray-800 transition hover:bg-gray-100 sm:px-3.5 sm:text-sm">
+                Entrar
+              </Link>
+            )}
               {emailUsuario &&
               emailUsuario.toLowerCase() === process.env.NEXT_PUBLIC_ADMIN_EMAIL?.toLowerCase() && (
               <a
@@ -232,35 +245,71 @@ export default function Marketplace() {
               Admin
               </a>
               )}
+              {emailUsuario &&
+              emailUsuario.toLowerCase() === process.env.NEXT_PUBLIC_ADMIN_EMAIL?.toLowerCase() && (
+              <a
+                href="/admin/verificacoes"
+                className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-600"
+              >
+                Verificações
+              </a>
+              )}
 
             <Link href="/anfitriao" className="rounded-full px-2.5 py-2 text-xs font-semibold text-[#155E75] transition hover:bg-gray-100 sm:px-3.5 sm:text-sm">
               Anuncie seu espaço
             </Link>
-            <button
+            {autenticacaoCarregada && usuarioAutenticado && <button
               type="button"
               onClick={async () => {
-                await supabase.auth.signOut();
+                const { error } = await supabase.auth.signOut();
+                if (error) {
+                  console.error('Erro ao encerrar sessão no marketplace:', error);
+                  return;
+                }
                 router.push('/');
               }}
               className="px-2 py-2 text-xs font-medium text-gray-500 transition hover:text-black sm:text-sm"
             >
               Sair
-            </button>
+            </button>}
           </nav>
         </div>
       </header>
 
       <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col lg:flex-row">
         <main className="w-full px-4 py-8 sm:px-6 lg:w-3/5">
-          <p className="mb-6 text-xs font-semibold text-gray-500">
-            {imoveisFiltrados.length} acomodação(ões) disponível(is)
-          </p>
+          {!carregando && imoveisFiltrados.length > 0 && (
+            <p className="mb-6 text-xs font-semibold text-gray-500">
+              {imoveisFiltrados.length} acomodação(ões) disponível(is)
+            </p>
+          )}
 
           {carregando ? (
             <p className="text-sm text-gray-500" role="status">Carregando acomodações...</p>
           ) : imoveisFiltrados.length === 0 ? (
             <div className="py-16 text-center">
               <p className="text-lg font-semibold text-gray-800">Nenhuma acomodação encontrada</p>
+              <p className="mt-2 text-sm text-gray-600">Tente uma destas cidades:</p>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {[...new Set(imoveis.map((imovel) => imovel.city).filter((cidade): cidade is string => Boolean(cidade)))].slice(0, 5).map((cidade) => (
+                  <button
+                    key={cidade}
+                    type="button"
+                    onClick={() => setBusca(cidade)}
+                    className="rounded-full border border-[#155E75]/30 bg-white px-3 py-1.5 text-xs font-semibold text-[#155E75]"
+                  >
+                    {cidade}
+                  </button>
+                ))}
+              </div>
+              <a
+                href={`https://wa.me/5548991497313?text=${encodeURIComponent(`Olá! Não encontrei acomodação${busca.trim() ? ` em ${busca.trim()}` : ''}. Podem sugerir uma opção?`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-5 inline-flex rounded-full bg-emerald-600 px-5 py-3 text-sm font-bold text-white"
+              >
+                Pedir sugestões no WhatsApp
+              </a>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2">
@@ -284,9 +333,13 @@ export default function Marketplace() {
 
                     <div className="flex items-start justify-between gap-2">
                       <h2 className="line-clamp-1 text-[15px] font-semibold text-gray-900">
-                        {imovel.location || 'Localização não informada'}
+                        {[imovel.neighborhood, imovel.city].filter(Boolean).join(', ') || 'Localização não informada'}
                       </h2>
-                      <span className="shrink-0 text-xs font-medium text-gray-800">★ Novo</span>
+                      {notasPorImovel[imovel.id] && (
+                        <span className="shrink-0 text-xs font-medium text-gray-800">
+                          ★ {notasPorImovel[imovel.id].media.toFixed(1).replace('.', ',')} ({notasPorImovel[imovel.id].quantidade})
+                        </span>
+                      )}
                     </div>
 
                     <p className="mt-0.5 line-clamp-1 text-sm text-gray-500">{imovel.title || 'Acomodação'}</p>

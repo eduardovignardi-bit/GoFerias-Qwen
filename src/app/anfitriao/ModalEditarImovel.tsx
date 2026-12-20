@@ -207,6 +207,52 @@ export default function ModalEditarImovel({
   const [tarifaEmRemocao, setTarifaEmRemocao] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!imovel.id) return;
+    let ativo = true;
+    const carregarCalendarioPrivado = async () => {
+      const { data, error } = await supabase.rpc('get_property_owner_calendar', {
+        p_property_id: imovel.id,
+      });
+      if (!ativo) return;
+      if (error) {
+        console.error('Erro ao carregar configuração privada do calendário:', error);
+        setErro('Não foi possível carregar a sincronização iCal deste imóvel.');
+        return;
+      }
+      const calendario = Array.isArray(data) ? data[0] : null;
+      if (calendario) {
+        setIcalUrl(calendario.ical_url || calendario.external_ical_url || '');
+        setUltimaSincronizacao(calendario.ical_last_synced_at || '');
+      }
+    };
+    const carregarEnderecoPrivado = async () => {
+      const { data, error } = await supabase.rpc('get_property_private_address', {
+        p_property_id: imovel.id,
+      });
+      if (!ativo) return;
+      if (error) {
+        console.error('Erro ao carregar endereço privado do imóvel:', error);
+        setErro('Não foi possível carregar o endereço completo deste imóvel.');
+        return;
+      }
+      const endereco = Array.isArray(data) ? data[0] : null;
+      if (endereco) {
+        setForm((atual) => ({
+          ...atual,
+          street: endereco.street || '',
+          street_number: endereco.street_number || '',
+          cep: endereco.cep || '',
+        }));
+      }
+    };
+    void carregarCalendarioPrivado();
+    void carregarEnderecoPrivado();
+    return () => {
+      ativo = false;
+    };
+  }, [imovel.id]);
+
+  useEffect(() => {
     let ativo = true;
     const carregarTarifas = async () => {
       setCarregandoTarifas(true);
@@ -475,21 +521,62 @@ export default function ModalEditarImovel({
       const enderecoBusca = [form.neighborhood, form.city, form.state, 'Brasil']
         .filter((parte) => Boolean(parte && parte.trim()))
         .join(', ');
+      const parametrosMapa = new URLSearchParams({
+        bairro: form.neighborhood.trim(),
+        cidade: form.city.trim(),
+        estado: form.state.trim(),
+      });
 
-      const respMapa = await fetch(`/api/mapa?q=${encodeURIComponent(enderecoBusca)}`);
-      const dadosMapa = await respMapa.json();
+      const respMapa = await fetch(`/api/mapa?${parametrosMapa.toString()}`);
+      const dadosMapa: unknown = await respMapa.json();
 
-      if (!respMapa.ok || !dadosMapa.lat || !dadosMapa.lon) {
+      if (!respMapa.ok) {
+        const mensagem =
+          typeof dadosMapa === 'object' &&
+          dadosMapa !== null &&
+          'error' in dadosMapa &&
+          typeof dadosMapa.error === 'string'
+            ? dadosMapa.error
+            : `Não foi possível achar coordenadas para: ${enderecoBusca}`;
+        throw new Error(mensagem);
+      }
+
+      if (
+        typeof dadosMapa !== 'object' ||
+        dadosMapa === null ||
+        !('lat' in dadosMapa) ||
+        !('lon' in dadosMapa)
+      ) {
         throw new Error(`Não foi possível achar coordenadas para: ${enderecoBusca}`);
       }
 
+      const latitude = Number(dadosMapa.lat);
+      const longitude = Number(dadosMapa.lon);
+      if (
+        !Number.isFinite(latitude) ||
+        !Number.isFinite(longitude) ||
+        latitude < -90 ||
+        latitude > 90 ||
+        longitude < -180 ||
+        longitude > 180
+      ) {
+        throw new Error('O serviço de mapas retornou coordenadas inválidas.');
+      }
+
       const params = new URLSearchParams({
-        latitude: String(dadosMapa.lat),
-        longitude: String(dadosMapa.lon),
+        latitude: String(latitude),
+        longitude: String(longitude),
       });
 
       const resposta = await fetch(`/api/proximidades?${params.toString()}`);
       const dados = await resposta.json();
+      if (!resposta.ok) {
+        throw new Error(
+          dados && typeof dados.error === 'string'
+            ? dados.error
+            : 'Não foi possível buscar locais próximos.'
+        );
+      }
 
       if (dados && Array.isArray(dados.locais) && dados.locais.length > 0) {
         const textos = dados.locais.map(

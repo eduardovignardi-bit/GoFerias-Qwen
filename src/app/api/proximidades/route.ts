@@ -22,11 +22,6 @@ function coordenadasValidas(latitude: number, longitude: number): boolean {
   return latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180;
 }
 
-function obterTag(tags: Record<string, unknown>, chave: string): string {
-  const valor = tags[chave];
-  return typeof valor === 'string' ? valor : '';
-}
-
 function calcularDistanciaMetros(origem: Coordenada, destino: Coordenada): number {
   const raioTerraMetros = 6_371_000;
   const radianos = (graus: number) => graus * (Math.PI / 180);
@@ -48,43 +43,54 @@ function formatarDistancia(distanciaMetros: number): string {
     : `${(distanciaMetros / 1000).toFixed(1)} km`;
 }
 
-async function buscarPorCategoria(origem: Coordenada, termo: string, categoria: string): Promise<LocalProximo[]> {
-  try {
-    const url = `https://komoot.io{encodeURIComponent(termo)}&lat=${origem.latitude}&lon=${origem.longitude}&limit=5`;
-    const resp = await fetch(url, {
-      headers: { 'User-Agent': 'GoFeriasApp/1.0' },
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!resp.ok) return [];
-
-    const dados: unknown = await resp.json();
-    if (!isRecord(dados) || !Array.isArray(dados.features)) return [];
-
-    const lista: LocalProximo[] = [];
-    for (const feat of dados.features) {
-      if (!isRecord(feat) || !isRecord(feat.properties) || !isRecord(feat.geometry)) continue;
-      const coords = Array.isArray(feat.geometry.coordinates) ? feat.geometry.coordinates : [];
-      const [lonBruto, latBruto] = coords;
-      const lon = lerCoordenada(lonBruto);
-      const lat = lerCoordenada(latBruto);
-      const nome = obterTag(feat.properties, 'name');
-      if (!nome || lat === null || lon === null) continue;
-
-      const distanciaMetros = calcularDistanciaMetros(origem, { latitude: lat, longitude: lon });
-      if (distanciaMetros > 3000) continue;
-
-      lista.push({
-        id: `${categoria}-${nome}-${distanciaMetros}`,
-        nome: nome.trim().slice(0, 160),
-        categoria,
-        distancia: formatarDistancia(distanciaMetros),
-        distanciaMetros,
-      });
-    }
-    return lista;
-  } catch {
-    return [];
+function obterCategoria(tags: Record<string, unknown>): string | null {
+  if (tags.amenity === 'pharmacy') return 'Farmácia';
+  if (tags.shop === 'supermarket' || tags.shop === 'convenience') return 'Mercado';
+  if (tags.shop === 'bakery' || tags.craft === 'bakery') return 'Padaria';
+  if (
+    tags.amenity === 'restaurant' ||
+    tags.amenity === 'cafe' ||
+    tags.amenity === 'fast_food'
+  ) {
+    return 'Restaurante';
   }
+  if (tags.natural === 'beach' || tags.leisure === 'beach') return 'Praia';
+  return null;
+}
+
+function lerLocal(elemento: Record<string, unknown>, origem: Coordenada): LocalProximo | null {
+  if (!isRecord(elemento.tags)) return null;
+  const nome = elemento.tags.name;
+  if (typeof nome !== 'string' || !nome.trim()) return null;
+
+  const centro = isRecord(elemento.center) ? elemento.center : elemento;
+  const latitude = lerCoordenada(centro.lat);
+  const longitude = lerCoordenada(centro.lon);
+  const categoria = obterCategoria(elemento.tags);
+  if (
+    latitude === null ||
+    longitude === null ||
+    !coordenadasValidas(latitude, longitude) ||
+    !categoria
+  ) {
+    return null;
+  }
+
+  const distanciaMetros = calcularDistanciaMetros(origem, { latitude, longitude });
+  if (distanciaMetros > 3000) return null;
+
+  const tipo = typeof elemento.type === 'string' ? elemento.type : 'local';
+  const id = typeof elemento.id === 'number' || typeof elemento.id === 'string'
+    ? elemento.id
+    : `${nome}-${distanciaMetros}`;
+
+  return {
+    id: `${tipo}-${id}`,
+    nome: nome.trim().slice(0, 160),
+    categoria,
+    distancia: formatarDistancia(distanciaMetros),
+    distanciaMetros,
+  };
 }
 
 export async function GET(request: Request) {
@@ -104,32 +110,63 @@ export async function GET(request: Request) {
   }
 
   const origem = { latitude, longitude };
+  const raioMetros = 3000;
+  const query = `
+    [out:json][timeout:10];
+    (
+      nwr(around:${raioMetros},${latitude},${longitude})["amenity"~"^(restaurant|cafe|fast_food|pharmacy)$"];
+      nwr(around:${raioMetros},${latitude},${longitude})["shop"~"^(supermarket|convenience|bakery)$"];
+      nwr(around:${raioMetros},${latitude},${longitude})["craft"="bakery"];
+      nwr(around:${raioMetros},${latitude},${longitude})["natural"="beach"];
+      nwr(around:${raioMetros},${latitude},${longitude})["leisure"="beach"];
+    );
+    out tags center 100;
+  `;
 
-  const resultadosPorGrupo = await Promise.all([
-    buscarPorCategoria(origem, 'restaurante', 'Restaurante'),
-    buscarPorCategoria(origem, 'supermercado', 'Mercado'),
-    buscarPorCategoria(origem, 'padaria', 'Padaria'),
-    buscarPorCategoria(origem, 'farmacia', 'Farmácia'),
-    buscarPorCategoria(origem, 'praia', 'Praia'),
-  ]);
+  try {
+    const response = await fetch('https://overpass-api.de/api/interpreter', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': 'GoFeriasApp/1.0 (contato@goferias.com.br)',
+      },
+      body: `data=${encodeURIComponent(query)}`,
+      signal: AbortSignal.timeout(15000),
+    });
 
-  const vistos = new Set<string>();
-  const locais: LocalProximo[] = [];
-
-  for (const grupo of resultadosPorGrupo) {
-    for (const item of grupo) {
-      const chave = item.nome.toLowerCase();
-      if (!vistos.has(chave)) {
-        vistos.add(chave);
-        locais.push(item);
-      }
+    if (!response.ok) {
+      console.error('Overpass respondeu com erro:', response.status);
+      return NextResponse.json(
+        { error: 'O serviço de locais próximos está indisponível. Tente novamente mais tarde.' },
+        { status: 502 }
+      );
     }
+
+    const dados: unknown = await response.json();
+    if (!isRecord(dados) || !Array.isArray(dados.elements)) {
+      console.error('Resposta inválida do Overpass.');
+      return NextResponse.json(
+        { error: 'O serviço de locais próximos retornou uma resposta inválida.' },
+        { status: 502 }
+      );
+    }
+
+    const locais = dados.elements
+      .filter(isRecord)
+      .map((elemento) => lerLocal(elemento, origem))
+      .filter((local): local is LocalProximo => local !== null)
+      .sort((a, b) => a.distanciaMetros - b.distanciaMetros)
+      .slice(0, 20);
+
+    return NextResponse.json(
+      { locais, atribuicao: '© OpenStreetMap contributors' },
+      { headers: { 'Cache-Control': 'public, max-age=600, stale-while-revalidate=1800' } }
+    );
+  } catch (error) {
+    console.error('Erro ao consultar Overpass:', error);
+    return NextResponse.json(
+      { error: 'Não foi possível consultar os locais próximos.' },
+      { status: 502 }
+    );
   }
-
-  locais.sort((a, b) => a.distanciaMetros - b.distanciaMetros);
-
-  return NextResponse.json(
-    { locais: locais.slice(0, 20), atribuicao: '© OpenStreetMap contributors' },
-    { headers: { 'Cache-Control': 'public, max-age=600, stale-while-revalidate=1800' } }
-  );
 }

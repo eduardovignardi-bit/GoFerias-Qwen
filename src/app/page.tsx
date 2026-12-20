@@ -21,7 +21,7 @@ export default async function HomePage() {
     const supabaseServer = createClient(supabaseUrl, supabaseAnonKey);
     const { data: properties, error: erroProperties } = await supabaseServer
       .from('properties')
-      .select('*')
+      .select('id, title, neighborhood, city, state, guests, price_per_night, cleaning_fee, instant_book, images, image_url')
       .eq('is_active', true)
       .order('created_at', { ascending: false });
 

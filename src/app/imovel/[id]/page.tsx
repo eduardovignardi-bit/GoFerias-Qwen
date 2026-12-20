@@ -13,7 +13,6 @@ type ImovelSeo = {
   city: string | null;
   neighborhood: string | null;
   state: string | null;
-  location: string | null;
   images: unknown;
   image_url: string | null;
   price_per_night: number | string | null;
@@ -27,7 +26,7 @@ type PaginaDetalhesImovelProps = {
 const buscarImovelSeo = cache(async (id: string): Promise<ImovelSeo | null> => {
   const { data, error } = await supabase
     .from('properties')
-    .select('id, title, description, city, neighborhood, state, location, images, image_url, price_per_night')
+    .select('id, title, description, city, neighborhood, state, images, image_url, price_per_night')
     .eq('id', id)
     .maybeSingle();
 
@@ -65,7 +64,7 @@ function obterFotoPrincipal(imovel: ImovelSeo): string | undefined {
 }
 
 function obterTitulo(imovel: ImovelSeo): string {
-  return imovel.title?.trim() || `Imóvel para temporada em ${imovel.city || imovel.neighborhood || imovel.location || 'destaque'}`;
+  return imovel.title?.trim() || `Imóvel para temporada em ${imovel.city || imovel.neighborhood || 'destaque'}`;
 }
 
 function obterDescricao(imovel: ImovelSeo): string {
@@ -84,7 +83,7 @@ function obterDescricao(imovel: ImovelSeo): string {
 }
 
 function obterDestino(imovel: ImovelSeo): string {
-  return imovel.city?.trim() || imovel.neighborhood?.trim() || imovel.location?.trim() || 'Brasil';
+  return imovel.city?.trim() || imovel.neighborhood?.trim() || 'Brasil';
 }
 
 function obterMetadataFallback(id: string): Metadata {
@@ -199,12 +198,11 @@ async function PaginaImovelDinamica({ params, searchParams }: PaginaDetalhesImov
         name: obterTitulo(imovel),
         description: obterDescricao(imovel),
         ...(fotoPrincipal ? { image: [fotoPrincipal] } : {}),
-        ...(imovel.city || imovel.neighborhood || imovel.location
+        ...(imovel.city || imovel.neighborhood
           ? {
               address: {
                 '@type': 'PostalAddress',
-                addressLocality: imovel.city || imovel.neighborhood || imovel.location,
-                ...(imovel.state ? { addressRegion: imovel.state } : {}),
+                addressLocality: imovel.city || imovel.neighborhood,
                 addressCountry: 'BR',
               },
             }

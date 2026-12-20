@@ -26,7 +26,7 @@ function escaparHtml(valor: unknown): string {
 function formatarData(valor: unknown): string {
   const data = typeof valor === 'string' ? new Date(`${valor.slice(0, 10)}T12:00:00`) : null;
   return data && Number.isFinite(data.getTime())
-    ? new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long' }).format(data)
+    ? new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(data)
     : 'Data não informada';
 }
 

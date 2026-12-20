@@ -5,6 +5,11 @@ import PainelIcal from './PainelIcal';
 
 const isBloqueio = (status: string) => status === 'blocked' || status === 'blocked_ical';
 
+function formatarDataCurta(valor: string): string {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor.slice(0, 10));
+  return partes ? `${partes[3]}/${partes[2]}/${partes[1]}` : 'Data inválida';
+}
+
 export default function ModalCalendarioProprietario({ imovel, userId, onClose }: any) {
   const [reservas, setReservas] = useState<any[]>([]);
   const [mesAtual, setMesAtual] = useState(new Date());
@@ -133,7 +138,7 @@ export default function ModalCalendarioProprietario({ imovel, userId, onClose }:
           <div className="space-y-2 max-h-32 overflow-y-auto">
             {reservas.map((r) => (
               <div key={r.id} className="text-xs p-2 rounded-lg border bg-gray-50 flex justify-between">
-                <span>{isBloqueio(r.status) ? 'Bloqueio/iCal' : 'Reserva'}: {r.check_in} a {r.check_out}</span>
+                <span>{isBloqueio(r.status) ? 'Bloqueio/iCal' : 'Reserva'}: {formatarDataCurta(r.check_in)} a {formatarDataCurta(r.check_out)}</span>
                 {!isBloqueio(r.status) && <strong>R$ {Number(r.total_price).toFixed(2)}</strong>}
               </div>
             ))}

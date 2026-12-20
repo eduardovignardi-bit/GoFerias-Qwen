@@ -11,7 +11,7 @@ import { supabase } from '@/lib/supabase';
 export type Imovel = {
   id: string;
   title?: string | null;
-  location?: string | null;
+  neighborhood?: string | null;
   city?: string | null;
   state?: string | null;
   guests?: number | null;
@@ -35,6 +35,11 @@ type IntencaoAutenticacao =
 function dataLocalHoje(): string {
   const hoje = new Date();
   return `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
+}
+
+function formatarDataCurta(valor: string): string {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor);
+  return partes ? `${partes[3]}/${partes[2]}/${partes[1]}` : 'Data inválida';
 }
 
 function urlDoImovel(imovelId: string, checkIn: string, checkOut: string, hospedes: number): string {
@@ -187,7 +192,7 @@ export default function Vitrine({
     try {
       const termo = destinoBusca.trim().toLocaleLowerCase('pt-BR');
       let encontrados = imoveis.filter((imovel) => {
-        const localizacao = [imovel.title, imovel.location, imovel.city, imovel.state]
+        const localizacao = [imovel.title, imovel.neighborhood, imovel.city, imovel.state]
           .filter(Boolean)
           .join(' ')
           .toLocaleLowerCase('pt-BR');
@@ -272,11 +277,11 @@ export default function Vitrine({
   };
 
   const whatsappSemResultado = `https://wa.me/5548991497313?text=${encodeURIComponent(
-    `Olá! Ainda não temos imóveis cadastrados${destino.trim() ? ` em ${destino.trim()}` : ' para os filtros selecionados'}${checkIn && checkOut ? ` para as datas ${checkIn} a ${checkOut}` : ''}. Podem encontrar uma opção para mim?`
+    `Olá! Não encontrei uma opção${destino.trim() ? ` em ${destino.trim()}` : ' para os filtros selecionados'}${checkIn && checkOut ? ` para as datas ${formatarDataCurta(checkIn)} a ${formatarDataCurta(checkOut)}` : ''}. Podem sugerir uma alternativa?`
   )}`;
   const textoSemResultado = destino.trim()
-    ? `Ainda não temos imóveis cadastrados em ${destino.trim()}. Clique aqui para nossa equipe encontrar uma opção para você!`
-    : 'Ainda não temos imóveis cadastrados para os filtros selecionados. Clique aqui para nossa equipe encontrar uma opção para você!';
+    ? `Não encontramos imóveis em ${destino.trim()} com estes filtros. Veja outras cidades ou peça uma sugestão à equipe.`
+    : 'Não encontramos imóveis para os filtros selecionados. Veja outras cidades ou peça uma sugestão à equipe.';
 
   const abrirAutenticacao = async (intencao: Exclude<IntencaoAutenticacao, null>) => {
     const { data, error } = await supabase.auth.getSession();
@@ -473,6 +478,23 @@ export default function Vitrine({
             <p className="mx-auto max-w-xl text-base leading-7 text-slate-700">
               {textoSemResultado}
             </p>
+            {cidadesDisponiveis.length > 0 && (
+              <div className="mt-4 flex flex-wrap justify-center gap-2" aria-label="Sugestões de destinos">
+                {cidadesDisponiveis.slice(0, 5).map((cidade) => (
+                  <button
+                    key={cidade}
+                    type="button"
+                    onClick={() => {
+                      const filtro = filtrosRapidos.find((opcao) => opcao.city === cidade);
+                      if (filtro) aplicarFiltroRapido(filtro);
+                    }}
+                    className="rounded-full border border-[#155E75]/30 bg-white px-3 py-1.5 text-xs font-semibold text-[#155E75] hover:bg-[#155E75]/5"
+                  >
+                    {cidade}
+                  </button>
+                ))}
+              </div>
+            )}
             <a
               href={whatsappSemResultado}
               target="_blank"
@@ -509,7 +531,7 @@ export default function Vitrine({
                     </span>
                   )}
                   <p className="text-xs font-semibold uppercase tracking-wide text-[#155E75]">
-                    {[imovel.city, imovel.state].filter(Boolean).join(', ') || imovel.location || 'Brasil'}
+                    {[imovel.neighborhood, imovel.city].filter(Boolean).join(', ') || 'Brasil'}
                   </p>
                   <h3 className="mt-1 line-clamp-1 text-lg font-bold text-gray-900">{imovel.title || 'Acomodação para temporada'}</h3>
                   {nota && (

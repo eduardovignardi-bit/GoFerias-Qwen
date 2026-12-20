@@ -15,6 +15,11 @@ type ImovelReservavel = {
   cleaning_fee?: number | string | null;
 };
 
+function formatarDataCurta(valor: string | null): string {
+  const partes = valor && /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor);
+  return partes ? `${partes[3]}/${partes[2]}/${partes[1]}` : 'Selecione';
+}
+
 export default function ModalReserva({
   imovel,
   onClose,
@@ -304,8 +309,8 @@ export default function ModalReserva({
 
         <div className="mb-4 space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm">
           <div className="flex justify-between text-xs text-gray-600">
-            <span>Check-in: <strong className="text-gray-900">{checkIn || 'Selecione'}</strong></span>
-            <span>Check-out: <strong className="text-gray-900">{checkOut || 'Selecione'}</strong></span>
+            <span>Check-in: <strong className="text-gray-900">{formatarDataCurta(checkIn)}</strong></span>
+            <span>Check-out: <strong className="text-gray-900">{formatarDataCurta(checkOut)}</strong></span>
           </div>
           {noites > 0 && (
             <>
