@@ -2,6 +2,7 @@
 import { LISTA_COMODIDADES } from '@/lib/comodidades';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { supabase } from '@/lib/supabase';
+import { limparTituloImovel } from '@/lib/property-title';
 import { PARTNER_COMMISSION_RATE, PLATFORM_COMMISSION_RATE } from '@/lib/billing';
 import GaleriaEditor from './GaleriaEditor';
 import CamposEndereco from './CamposEndereco';
@@ -168,7 +169,7 @@ export default function ModalEditarImovel({
   const descricaoSalva = separarComodidades(imovel.description || '');
   const [form, setForm] = useState<FormularioImovel>({
     id: imovel.id,
-    title: imovel.title || '',
+    title: limparTituloImovel(imovel.title),
     description: descricaoSalva.descricao,
     amenities: descricaoSalva.amenities,
     cep: imovel.cep || '',
@@ -709,7 +710,7 @@ export default function ModalEditarImovel({
       const { data, error: erroSalvar } = await supabase
         .from('properties')
         .update({
-          title: form.title.trim(),
+          title: limparTituloImovel(form.title),
           cep: form.cep,
           street: form.street,
           street_number: form.street_number,

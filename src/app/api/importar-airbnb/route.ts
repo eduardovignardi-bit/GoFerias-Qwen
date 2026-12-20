@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createAuthenticatedSupabaseClient } from '@/lib/supabase';
+import { limparTituloImovel } from '@/lib/property-title';
 
 const EMAIL_ADMIN =
   (process.env.ADMIN_EMAIL || process.env.NEXT_PUBLIC_ADMIN_EMAIL || '').trim().toLowerCase() ||
@@ -322,14 +323,12 @@ export async function POST(request: Request) {
 
       const jsonLd = extrairDadosJsonLd(html);
       const tituloHtml = html.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i)?.[1] || '';
-      const title = (
-        obterMeta(html, 'og:title') ||
-        jsonLd.title ||
-        decodificarEntidadesHtml(tituloHtml)
-      )
-        .replace(/\s*[-|•]\s*Airbnb.*$/i, '')
-        .trim()
-        .slice(0, 120);
+      const title = limparTituloImovel(
+        (obterMeta(html, 'og:title') || jsonLd.title || decodificarEntidadesHtml(tituloHtml))
+          .replace(/\s*[-|•]\s*Airbnb.*$/i, '')
+          .trim()
+          .slice(0, 120)
+      );
       const description = (
         obterMeta(html, 'og:description') ||
         jsonLd.description ||
@@ -364,7 +363,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const title = textoValidado(body.title, 120);
+    const title = limparTituloImovel(textoValidado(body.title, 120)) || null;
     const description = textoValidado(body.description, 5000);
     const city = textoValidado(body.city, 100);
     const state = body.state === '' || body.state == null

@@ -1,3 +1,5 @@
+import { limparTituloImovel } from './property-title';
+
 export type DadosAirbnbTexto = {
   title: string;
   guests: string;
@@ -196,14 +198,15 @@ export function extrairDadosAirbnbDoTexto(texto: string): DadosAirbnbTexto {
     .filter(Boolean);
 
   const { sourceLine, ...localizacao } = extrairLocalizacao(linhas);
-  const title =
+  const title = limparTituloImovel(
     linhas.find(
       (linha) =>
         linha !== sourceLine &&
         linha.length <= 120 &&
         !linhaDeInterface(linha) &&
         !linhaDeDados(linha)
-    ) || '';
+    ) || ''
+  );
   const textoCompleto = linhas.join('\n');
   const precoPorNoite =
     /R\$\s*([\d.,]+)\s*(?:por\s+noite|noite|\/\s*noite)\b/i.exec(textoCompleto)?.[1];

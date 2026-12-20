@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { limparTituloImovel } from '@/lib/property-title';
 
 function extrairMetaTag(html: string, propriedade: string): string {
   const regexProp = new RegExp(
@@ -81,10 +82,10 @@ export async function POST(request: Request) {
       extrairMetaTag(html, 'og:description') || extrairMetaTag(html, 'description');
     const imagem = extrairMetaTag(html, 'og:image');
 
-    const tituloLimpo = tituloBruto
+    const tituloLimpo = limparTituloImovel(tituloBruto
       .replace(/\s*[-|•]\s*(Airbnb|Booking\.com|Vrbo|TemporadaLivre).*$/i, '')
       .trim()
-      .slice(0, 120);
+      .slice(0, 120));
 
     return NextResponse.json({
       title: tituloLimpo,

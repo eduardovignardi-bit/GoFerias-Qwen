@@ -7,6 +7,7 @@ import Image from 'next/image';
 import { supabase } from '@/lib/supabase';
 import LogoGoFerias from '@/components/LogoGoFerias';
 import WidgetReserva from './WidgetReserva';
+import { limparMarcadoresAvaliacao, limparTituloImovel } from '@/lib/property-title';
 
 type Imovel = {
   id: string;
@@ -395,7 +396,7 @@ export default function ConteudoImovel({
 
       <main className="mx-auto max-w-6xl px-6 py-8">
         <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">
-          {imovel.title || 'Detalhes do imóvel'}
+          {limparTituloImovel(imovel.title) || 'Detalhes do imóvel'}
         </h1>
         <p className="mb-6 mt-1 text-sm font-medium text-gray-600 underline">
           {imovel.neighborhood ? `${imovel.neighborhood}, ` : ''}
@@ -464,7 +465,9 @@ export default function ConteudoImovel({
             </section>
 
             {(() => {
-              const { textoLimpo, comodidadesAtivas } = extrairComodidadesDaDescricao(imovel.description);
+              const { textoLimpo, comodidadesAtivas } = extrairComodidadesDaDescricao(
+                imovel.description ? limparMarcadoresAvaliacao(imovel.description) : ''
+              );
               return (
                 <>
                   <section className="border-b border-gray-200 pb-8">

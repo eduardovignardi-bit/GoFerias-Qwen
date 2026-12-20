@@ -7,6 +7,7 @@ import GaleriaCard from './marketplace/GaleriaCard';
 import ModalAutenticacao from '@/components/ModalAutenticacao';
 import LogoGoFerias from '@/components/LogoGoFerias';
 import { supabase } from '@/lib/supabase';
+import { limparTituloImovel } from '@/lib/property-title';
 
 export type Imovel = {
   id: string;
@@ -508,10 +509,11 @@ export default function Vitrine({
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {listaVisivel.map((imovel) => {
               const nota = resumoAvaliacoes[imovel.id];
+              const tituloImovel = limparTituloImovel(imovel.title);
               return (
               <article key={imovel.id} className="group overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg">
                 <div className="relative aspect-[4/3] overflow-hidden bg-gray-100">
-                  <Link href={urlDoImovel(imovel.id, checkIn, checkOut, hospedes)} aria-label={`Ver ${imovel.title || 'imóvel'}`}>
+                  <Link href={urlDoImovel(imovel.id, checkIn, checkOut, hospedes)} aria-label={`Ver ${tituloImovel || 'imóvel'}`}>
                     <GaleriaCard imovel={imovel} mostrarControles={false} />
                   </Link>
                   <button
@@ -533,7 +535,7 @@ export default function Vitrine({
                   <p className="text-xs font-semibold uppercase tracking-wide text-[#155E75]">
                     {[imovel.neighborhood, imovel.city].filter(Boolean).join(', ') || 'Brasil'}
                   </p>
-                  <h3 className="mt-1 line-clamp-1 text-lg font-bold text-gray-900">{imovel.title || 'Acomodação para temporada'}</h3>
+                  <h3 className="mt-1 line-clamp-1 text-lg font-bold text-gray-900">{tituloImovel || 'Acomodação para temporada'}</h3>
                   {nota && (
                     <p className="mt-1 text-xs font-semibold text-slate-700" aria-label={`Nota ${nota.media.toFixed(1)} de 5, baseada em ${nota.quantidade} avaliações`}>
                       <span className="text-amber-500" aria-hidden="true">★</span>{' '}

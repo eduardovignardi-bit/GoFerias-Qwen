@@ -3,6 +3,7 @@ import { cache } from 'react';
 import type { Metadata } from 'next';
 import { supabase } from '@/lib/supabase';
 import ConteudoImovel from './ConteudoImovel';
+import { limparMarcadoresAvaliacao, limparTituloImovel } from '@/lib/property-title';
 
 const DOMINIO = 'https://www.goferias.com.br';
 
@@ -64,12 +65,12 @@ function obterFotoPrincipal(imovel: ImovelSeo): string | undefined {
 }
 
 function obterTitulo(imovel: ImovelSeo): string {
-  return imovel.title?.trim() || `Imóvel para temporada em ${imovel.city || imovel.neighborhood || 'destaque'}`;
+  return limparTituloImovel(imovel.title) || `Imóvel para temporada em ${imovel.city || imovel.neighborhood || 'destaque'}`;
 }
 
 function obterDescricao(imovel: ImovelSeo): string {
   const diaria = Number(imovel.price_per_night);
-  const resumo = imovel.description
+  const resumo = limparMarcadoresAvaliacao(imovel.description
     ?.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
     .replace(/<[^>]*>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
@@ -78,7 +79,7 @@ function obterDescricao(imovel: ImovelSeo): string {
     .trim()
     || (Number.isFinite(diaria) && diaria > 0
       ? `Diárias a partir de ${diaria.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}.`
-      : 'Veja fotos, valores e disponibilidade deste imóvel para temporada no GoFérias.');
+      : 'Veja fotos, valores e disponibilidade deste imóvel para temporada no GoFérias.'));
   return resumo.slice(0, 155);
 }
 

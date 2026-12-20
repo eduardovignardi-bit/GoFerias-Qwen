@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { limparTituloImovel } from '@/lib/property-title';
 
 const ADMIN_EMAIL =
   (process.env.ADMIN_EMAIL || process.env.NEXT_PUBLIC_ADMIN_EMAIL || '').trim().toLowerCase() ||
@@ -90,10 +91,12 @@ export async function POST(request: Request) {
           extrairMetaTag(html, 'og:description') || extrairMetaTag(html, 'description') || '';
         const imagem = extrairMetaTag(html, 'og:image');
 
-        const titulo = tituloBruto
-          .replace(/\s*[-|•]\s*(Airbnb|Booking\.com|Vrbo|TemporadaLivre).*$/i, '')
-          .trim()
-          .slice(0, 120);
+        const titulo = limparTituloImovel(
+          tituloBruto
+            .replace(/\s*[-|•]\s*(Airbnb|Booking\.com|Vrbo|TemporadaLivre).*$/i, '')
+            .trim()
+            .slice(0, 120)
+        ) || 'Imóvel Importado';
 
         const { data: inserido, error: insertError } = await supabase
           .from('properties')

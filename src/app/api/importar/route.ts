@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { qwenClient } from '@/lib/openai';
 import { createAuthenticatedSupabaseClient } from '@/lib/supabase';
 import { extrairDadosAirbnbDoTexto } from '@/lib/airbnb-text-extractor';
+import { limparTituloImovel } from '@/lib/property-title';
 
 const HOSTS_AIRBNB = new Set(['airbnb.com.br', 'www.airbnb.com.br', 'airbnb.com', 'www.airbnb.com']);
 
@@ -213,7 +214,7 @@ export async function POST(request: Request) {
       .insert([
         {
           owner_id: user.id,
-          title: dadosImovel.titulo || tituloOriginal || 'Imóvel Importado',
+          title: limparTituloImovel(dadosImovel.titulo || tituloOriginal || 'Imóvel Importado') || 'Imóvel Importado',
           description: dadosImovel.descricao || descricaoOriginal || textoManual || 'Descrição importada.',
           location: dadosImovel.localizacao || 'Brasil',
           price_per_night: dadosImovel.preco_noite || 350,
