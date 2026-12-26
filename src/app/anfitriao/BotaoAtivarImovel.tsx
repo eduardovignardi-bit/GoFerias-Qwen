@@ -12,7 +12,7 @@ type Props = {
     is_active?: boolean | null;
     is_paid_slot?: boolean | null;
     plan_type?: 'free' | 'monthly_fixed' | 'commission_5' | 'admin_override' | null;
-    pending_plan_token?: string | null;
+    plan_switch_pending?: boolean;
   };
   onActivated?: () => void;
 };
@@ -31,7 +31,7 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
     imovel.plan_type === 'monthly_fixed' ||
     (imovel.plan_type !== 'commission_5' && imovel.is_paid_slot === true);
   const planoParceiroAtual = imovel.plan_type === 'commission_5';
-  const aguardandoPagamento = Boolean(imovel.pending_plan_token);
+  const aguardandoPagamento = imovel.plan_switch_pending === true;
   const planoAtual = planoMensalAtual
     ? 'Plano Mensal'
     : planoParceiroAtual
