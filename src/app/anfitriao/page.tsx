@@ -36,7 +36,7 @@ type Imovel = {
   is_active: boolean;
   is_paid_slot?: boolean | null;
   plan_type?: 'free' | 'monthly_fixed' | 'commission_5' | 'admin_override' | null;
-  plan_switch_pending?: boolean;
+  pending_plan_token?: string | null;
   created_at?: string | null;
   images?: unknown;
   image_url?: string | null;
@@ -298,36 +298,14 @@ export default function AreaAnfitriao() {
         setNomeAnfitriao(nomeDoPerfil || user.email?.split('@')[0] || 'anfitrião');
         const { data: dadosImoveis, error: erroImoveis } = await supabase
           .from('properties')
-          .select('id, title, neighborhood, city, state, guests, bedrooms, beds, bathrooms, description, instant_book, price_per_night, cleaning_fee, is_active, is_paid_slot, plan_type, created_at, images, image_url')
+          .select('id, title, neighborhood, city, state, guests, bedrooms, beds, bathrooms, description, instant_book, price_per_night, cleaning_fee, is_active, is_paid_slot, plan_type, pending_plan_token, created_at, images, image_url')
           .eq('owner_id', user.id)
           .order('created_at', { ascending: false });
 
         if (erroImoveis) throw erroImoveis;
         if (!ativo) return;
 
-        const dadosImoveisBrutos = dadosImoveis || [];
-        let idsImoveisAguardandoPagamento = new Set<string>();
-        if (dadosImoveisBrutos.length > 0) {
-          const respostaStatusPlanos = await fetch('/api/anfitriao/status-planos', {
-            headers: { Authorization: `Bearer ${session.access_token}` },
-            cache: 'no-store',
-          });
-          const statusPlanos = await respostaStatusPlanos.json();
-          if (!respostaStatusPlanos.ok) {
-            throw new Error(statusPlanos.error || 'Não foi possível carregar o status dos planos.');
-          }
-          if (!Array.isArray(statusPlanos.pendingPropertyIds)) {
-            throw new Error('Resposta inválida ao carregar o status dos planos.');
-          }
-          idsImoveisAguardandoPagamento = new Set(
-            statusPlanos.pendingPropertyIds.filter((id: unknown): id is string => typeof id === 'string')
-          );
-        }
-
-        const listaImoveis = dadosImoveisBrutos.map((imovel) => ({
-          ...imovel,
-          plan_switch_pending: idsImoveisAguardandoPagamento.has(imovel.id),
-        })) as Imovel[];
+        const listaImoveis = (dadosImoveis || []) as Imovel[];
         setImoveis(listaImoveis);
         setErroDados('');
 
@@ -627,9 +605,9 @@ export default function AreaAnfitriao() {
 
   const imoveisAtivos = imoveis.filter((imovel) => imovel.is_active);
   const imoveisPendentesAtivacao = imoveis.filter(
-    (imovel) => !imovel.is_active && !imovel.plan_switch_pending
+    (imovel) => !imovel.is_active && !imovel.pending_plan_token
   );
-  const imoveisAguardandoPagamento = imoveis.filter((imovel) => imovel.plan_switch_pending);
+  const imoveisAguardandoPagamento = imoveis.filter((imovel) => !!imovel.pending_plan_token);
   const quantidadeImoveisParceiros = imoveisAtivos.filter(
     (imovel) => imovel.plan_type === 'commission_5'
   ).length;
@@ -1403,13 +1381,13 @@ export default function AreaAnfitriao() {
                             {imovel.is_active ? 'Ativo' : 'Inativo'}
                           </span>
                           <span className={`absolute right-3 top-3 rounded-full px-3 py-1.5 text-xs font-semibold shadow-sm ${
-                            imovel.plan_switch_pending
+                            imovel.pending_plan_token
                               ? 'bg-amber-100/95 text-amber-900'
                               : imovel.plan_type === 'commission_5'
                               ? 'bg-emerald-600/95 text-white'
                               : 'bg-slate-900/90 text-white'
                           }`}>
-                            {imovel.plan_switch_pending
+                            {imovel.pending_plan_token
                               ? 'Mensal aguardando pagamento'
                               : imovel.plan_type === 'commission_5'
                                 ? 'Plano Parceiro · 5% por reserva'
@@ -1437,7 +1415,7 @@ export default function AreaAnfitriao() {
                             <div>
                               <p className="text-xs font-semibold text-slate-800">Publicação</p>
                               <p className="mt-0.5 text-[11px] text-slate-500">
-                                {imovel.plan_switch_pending
+                                {imovel.pending_plan_token
                                   ? 'Plano anterior mantido até confirmação do Mercado Pago'
                                   : imovel.plan_type === 'commission_5'
                                     ? '5% de comissão somente sobre diárias'
@@ -1613,7 +1591,7 @@ export default function AreaAnfitriao() {
                       <div>
                         <p className="font-semibold text-slate-900">{limparTituloImovel(imovel.title) || imovel.title}</p>
                         <p className="mt-1 text-xs text-slate-500">
-                          {imovel.plan_switch_pending
+                          {imovel.pending_plan_token
                             ? 'Mensal aguardando pagamento'
                             : imovel.plan_type === 'commission_5'
                               ? 'Plano Parceiro · 5% sobre diárias'
