@@ -3,23 +3,7 @@
 import { useState } from 'react';
 import { LISTA_COMODIDADES } from '@/lib/comodidades';
 
-const MARCADOR = 'Comodidades informadas: ';
-
-export function extrairComodidadesDaDescricao(descricaoCompleta?: string | null) {
-  const texto = descricaoCompleta || '';
-  const indice = texto.lastIndexOf(MARCADOR);
-  if (indice < 0) {
-    return { textoLimpo: texto, comodidadesAtivas: [] as string[] };
-  }
-  const textoLimpo = texto.slice(0, indice).trim();
-  const listaBruta = texto.slice(indice + MARCADOR.length);
-  const comodidadesAtivas = listaBruta
-    .split(/[,;\n]+/)
-    .map((item) => item.trim())
-    .filter(Boolean);
-
-  return { textoLimpo, comodidadesAtivas };
-}
+export { extrairComodidadesDaDescricao } from '@/lib/property-description';
 
 export default function ComodidadesImovel({
   comodidadesAtivas,

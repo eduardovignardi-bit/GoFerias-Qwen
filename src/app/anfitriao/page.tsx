@@ -12,6 +12,7 @@ import {
 import { extrairDadosAirbnbDoTexto } from '@/lib/airbnb-text-extractor';
 import ModalEditarImovel from './ModalEditarImovel';
 import ModalCalendarioProprietario from './ModalCalendarioProprietario';
+import ModalDivulgarImovel from './ModalDivulgarImovel';
 import BotaoAtivarImovel from './BotaoAtivarImovel';
 import VerificacaoAnfitriao from './VerificacaoAnfitriao';
 import GaleriaCard from '../marketplace/GaleriaCard';
@@ -228,6 +229,10 @@ export default function AreaAnfitriao() {
   const [erroDados, setErroDados] = useState('');
   const [solicitacaoAtualizacao, setSolicitacaoAtualizacao] = useState(0);
   const [imovelEditando, setImovelEditando] = useState<Imovel | null>(null);
+  const [imovelDivulgando, setImovelDivulgando] = useState<{
+    imovel: Imovel;
+    origem: string;
+  } | null>(null);
   const [criandoImovel, setCriandoImovel] = useState(false);
   const [imovelCalendario, setImovelCalendario] = useState<Imovel | null>(null);
   const [filtroReserva, setFiltroReserva] = useState<FiltroReserva>('todas');
@@ -1429,6 +1434,19 @@ export default function AreaAnfitriao() {
                           </div>
 
                           <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+                            {userId && imovel.is_active && (
+                              <button
+                                type="button"
+                                onClick={(evento) => {
+                                  evento.preventDefault();
+                                  evento.stopPropagation();
+                                  setImovelDivulgando({ imovel, origem: window.location.origin });
+                                }}
+                                className="rounded-lg border border-[#155E75] px-3 py-2 text-xs font-semibold text-[#155E75] transition hover:bg-cyan-50"
+                              >
+                                Divulgar
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setImovelCalendario(imovel)}
@@ -1592,6 +1610,13 @@ export default function AreaAnfitriao() {
           imovel={imovelCalendario}
           userId={userId}
           onClose={() => setImovelCalendario(null)}
+        />
+      )}
+      {imovelDivulgando && (
+        <ModalDivulgarImovel
+          imovel={imovelDivulgando.imovel}
+          origem={imovelDivulgando.origem}
+          onClose={() => setImovelDivulgando(null)}
         />
       )}
     </div>
