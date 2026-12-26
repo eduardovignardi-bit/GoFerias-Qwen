@@ -84,10 +84,25 @@ const formatarMoeda = (centavos: number) =>
 
 function separarComodidades(descricao: string) {
   const indice = descricao.lastIndexOf(marcacaoComodidades);
-  if (indice < 0) return { descricao, amenities: '' };
+  if (indice >= 0) {
+    return {
+      descricao: descricao.slice(0, indice).trimEnd(),
+      amenities: descricao.slice(indice + marcacaoComodidades.length).trim(),
+    };
+  }
+
+  const marcadorGerado = 'Diferenciais e comodidades:';
+  const indiceGerado = descricao.lastIndexOf(marcadorGerado);
+  if (indiceGerado < 0) return { descricao, amenities: '' };
+
+  const inicioComodidades = indiceGerado + marcadorGerado.length;
+  const fimSentenca = descricao.indexOf('. ', inicioComodidades);
+  const fimComodidades = fimSentenca < 0 ? descricao.length : fimSentenca;
+  const continuacao = fimSentenca < 0 ? '' : descricao.slice(fimSentenca + 2).trim();
+
   return {
-    descricao: descricao.slice(0, indice),
-    amenities: descricao.slice(indice + marcacaoComodidades.length),
+    descricao: [descricao.slice(0, indiceGerado).trim(), continuacao].filter(Boolean).join(' '),
+    amenities: descricao.slice(inicioComodidades, fimComodidades).trim().replace(/\.$/, ''),
   };
 }
 
@@ -190,6 +205,10 @@ export default function ModalEditarImovel({
   const [abaAtiva, setAbaAtiva] = useState<AbaFormulario>('basicas');
   const [salvando, setSalvando] = useState(false);
   const [salvoComSucesso, setSalvoComSucesso] = useState(false);
+  const [carregandoDadosImovel, setCarregandoDadosImovel] = useState(Boolean(imovel.id));
+  const [dadosImovelCarregados, setDadosImovelCarregados] = useState(!imovel.id);
+  const [erroCarregamentoImovel, setErroCarregamentoImovel] = useState('');
+  const [tentativaCarregamentoImovel, setTentativaCarregamentoImovel] = useState(0);
   const [acaoIA, setAcaoIA] = useState<AcaoAssistente | null>(null);
   const [sugestoes, setSugestoes] = useState<string[]>([]);
   const [icalUrl, setIcalUrl] = useState(imovel.ical_url || imovel.external_ical_url || '');
@@ -200,12 +219,62 @@ export default function ModalEditarImovel({
   const [precificacao, setPrecificacao] = useState<DadosPrecificacao | null>(null);
   const [buscandoPreco, setBuscandoPreco] = useState(false);
   const [tarifasSazonais, setTarifasSazonais] = useState<TarifaSazonalFormulario[]>([]);
-  const [carregandoTarifas, setCarregandoTarifas] = useState(true);
+  const [carregandoTarifas, setCarregandoTarifas] = useState(Boolean(imovel.id));
+  const [tarifasCarregadas, setTarifasCarregadas] = useState(false);
+  const [erroCarregamentoTarifas, setErroCarregamentoTarifas] = useState('');
+  const [tentativaCarregamentoTarifas, setTentativaCarregamentoTarifas] = useState(0);
   const [novaTarifa, setNovaTarifa] = useState(TARIFA_VAZIA);
   const [anoFeriados, setAnoFeriados] = useState(new Date().getFullYear());
   const [salvandoTarifa, setSalvandoTarifa] = useState(false);
   const [tarifaEmEdicao, setTarifaEmEdicao] = useState<string | null>(null);
   const [tarifaEmRemocao, setTarifaEmRemocao] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!imovel.id) return;
+
+    let ativo = true;
+    const carregarDadosImovel = async () => {
+      setCarregandoDadosImovel(true);
+      setDadosImovelCarregados(false);
+      setErroCarregamentoImovel('');
+      try {
+        const { data, error } = await supabase
+          .from('properties')
+          .select('id, title, description, guests, bedrooms, beds, bathrooms, instant_book')
+          .eq('id', imovel.id)
+          .maybeSingle();
+
+        if (error) throw error;
+        if (!data) throw new Error('O anúncio não foi encontrado.');
+        if (!ativo) return;
+
+        const descricao = separarComodidades(data.description || '');
+        setForm((atual) => ({
+          ...atual,
+          id: data.id,
+          title: limparTituloImovel(data.title),
+          description: descricao.descricao,
+          amenities: descricao.amenities,
+          guests: String(data.guests ?? 2),
+          bedrooms: String(data.bedrooms ?? 1),
+          beds: String(data.beds ?? 1),
+          bathrooms: String(data.bathrooms ?? 1),
+          instant_book: data.instant_book ?? false,
+        }));
+        setDadosImovelCarregados(true);
+      } catch (error) {
+        console.error('Erro ao carregar dados do anúncio para edição:', error);
+        if (ativo) setErroCarregamentoImovel('Não foi possível carregar os dados atuais do anúncio.');
+      } finally {
+        if (ativo) setCarregandoDadosImovel(false);
+      }
+    };
+
+    void carregarDadosImovel();
+    return () => {
+      ativo = false;
+    };
+  }, [imovel.id, tentativaCarregamentoImovel]);
 
   useEffect(() => {
     if (!imovel.id) return;
@@ -254,19 +323,21 @@ export default function ModalEditarImovel({
   }, [imovel.id]);
 
   useEffect(() => {
+    if (!imovel.id) return;
     let ativo = true;
+
     const carregarTarifas = async () => {
       setCarregandoTarifas(true);
-      const { data, error } = await supabase
-        .from('property_seasonal_rates')
-        .select('id, label, start_date, end_date, nightly_price')
-        .eq('property_id', imovel.id)
-        .order('start_date', { ascending: true });
-      if (!ativo) return;
-      if (error) {
-        console.error('Erro ao carregar tarifas sazonais:', error);
-        setErro('Não foi possível carregar as tarifas por data.');
-      } else {
+      setTarifasCarregadas(false);
+      setErroCarregamentoTarifas('');
+      try {
+        const { data, error } = await supabase
+          .from('property_seasonal_rates')
+          .select('id, label, start_date, end_date, nightly_price')
+          .eq('property_id', imovel.id)
+          .order('start_date', { ascending: true });
+        if (error) throw error;
+        if (!ativo) return;
         setTarifasSazonais((data || []).map((tarifa) => ({
           id: String(tarifa.id),
           label: String(tarifa.label || ''),
@@ -274,14 +345,19 @@ export default function ModalEditarImovel({
           end_date: String(tarifa.end_date),
           nightly_price: String(tarifa.nightly_price),
         })));
+        setTarifasCarregadas(true);
+      } catch (error) {
+        console.error('Erro ao carregar tarifas sazonais:', error);
+        if (ativo) setErroCarregamentoTarifas('Não foi possível carregar as tarifas por data.');
+      } finally {
+        if (ativo) setCarregandoTarifas(false);
       }
-      setCarregandoTarifas(false);
     };
     void carregarTarifas();
     return () => {
       ativo = false;
     };
-  }, [imovel.id]);
+  }, [imovel.id, tentativaCarregamentoTarifas]);
 
   const consultarPrecoRegiao = async () => {
     setBuscandoPreco(true);
@@ -348,6 +424,7 @@ export default function ModalEditarImovel({
 
     const salvarNovaTarifa = async () => {
       setErro('');
+      if (!imovel.id || !tarifasCarregadas) return;
       const preco = Number(novaTarifa.nightly_price);
       if (
         !novaTarifa.label.trim() ||
@@ -398,6 +475,7 @@ export default function ModalEditarImovel({
 
     const atualizarTarifaSazonal = async (tarifa: TarifaSazonalFormulario) => {
       setErro('');
+      if (!imovel.id || !tarifasCarregadas) return;
       const preco = Number(tarifa.nightly_price);
       if (
         !tarifa.label.trim() ||
@@ -445,6 +523,7 @@ export default function ModalEditarImovel({
 
     const removerTarifaSazonal = async (id: string) => {
       setErro('');
+      if (!imovel.id || !tarifasCarregadas) return;
       setTarifaEmRemocao(id);
       try {
         const { data, error } = await supabase
@@ -670,6 +749,10 @@ export default function ModalEditarImovel({
   const handleSalvar = async (evento: FormEvent<HTMLFormElement>) => {
     evento.preventDefault();
     setErro('');
+    if (imovel.id && (!dadosImovelCarregados || carregandoDadosImovel)) {
+      setErro('Aguarde o carregamento dos dados atuais do anúncio antes de salvar.');
+      return;
+    }
 
     const diaria = Number(form.price_per_night);
     if (!form.title.trim()) {
@@ -805,6 +888,23 @@ export default function ModalEditarImovel({
 
         <form onSubmit={handleSalvar} noValidate className="flex min-h-0 flex-1 flex-col">
           <div className="flex-1 overflow-y-auto px-5 py-6 sm:px-8">
+            {imovel.id && carregandoDadosImovel && (
+              <p role="status" className="mb-5 rounded-xl border border-cyan-200 bg-cyan-50 px-4 py-3 text-sm text-cyan-900">
+                Carregando os dados atuais do anúncio...
+              </p>
+            )}
+            {imovel.id && erroCarregamentoImovel && (
+              <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                <span>{erroCarregamentoImovel}</span>
+                <button
+                  type="button"
+                  onClick={() => setTentativaCarregamentoImovel((tentativa) => tentativa + 1)}
+                  className="rounded-lg border border-rose-300 px-3 py-1.5 text-xs font-bold hover:bg-rose-100"
+                >
+                  Tentar novamente
+                </button>
+              </div>
+            )}
             {erro && (
               <div role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
                 {erro}
@@ -1139,7 +1239,7 @@ export default function ModalEditarImovel({
                     </label>
                     <button
                       type="button"
-                      disabled={salvandoTarifa}
+                      disabled={salvandoTarifa || carregandoTarifas || !tarifasCarregadas || !imovel.id}
                       onClick={() => void salvarNovaTarifa()}
                       className="rounded-lg bg-amber-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-amber-800 disabled:opacity-60 sm:col-span-2"
                     >
@@ -1149,7 +1249,20 @@ export default function ModalEditarImovel({
 
                   <div className="mt-4 space-y-3">
                     {carregandoTarifas ? (
-                      <p className="text-xs text-slate-500">Carregando tarifas cadastradas...</p>
+                      <p role="status" className="text-xs text-slate-500">Carregando tarifas cadastradas...</p>
+                    ) : erroCarregamentoTarifas ? (
+                      <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-800">
+                        <span>{erroCarregamentoTarifas}</span>
+                        <button
+                          type="button"
+                          onClick={() => setTentativaCarregamentoTarifas((tentativa) => tentativa + 1)}
+                          className="rounded-lg border border-rose-300 px-3 py-1.5 font-bold hover:bg-rose-100"
+                        >
+                          Tentar novamente
+                        </button>
+                      </div>
+                    ) : !imovel.id ? (
+                      <p className="text-xs text-slate-500">Salve o imóvel antes de configurar tarifas por data.</p>
                     ) : tarifasSazonais.length === 0 ? (
                       <p className="text-xs text-slate-500">Nenhum período especial cadastrado.</p>
                     ) : tarifasSazonais.map((tarifa) => (
@@ -1194,7 +1307,7 @@ export default function ModalEditarImovel({
                         <div className="flex gap-2 sm:col-span-2">
                           <button
                             type="button"
-                            disabled={tarifaEmEdicao === tarifa.id}
+                            disabled={tarifaEmEdicao === tarifa.id || !tarifasCarregadas}
                             onClick={() => void atualizarTarifaSazonal(tarifa)}
                             className="flex-1 rounded-lg bg-[#155E75] px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
                           >
@@ -1202,7 +1315,7 @@ export default function ModalEditarImovel({
                           </button>
                           <button
                             type="button"
-                            disabled={tarifaEmRemocao === tarifa.id}
+                            disabled={tarifaEmRemocao === tarifa.id || !tarifasCarregadas}
                             onClick={() => void removerTarifaSazonal(tarifa.id)}
                             className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 disabled:opacity-60"
                           >
@@ -1367,7 +1480,7 @@ export default function ModalEditarImovel({
               )}
               <button
                 type="submit"
-                disabled={salvando}
+                disabled={salvando || (Boolean(imovel.id) && (!dadosImovelCarregados || carregandoDadosImovel))}
                 className="inline-flex min-w-36 items-center justify-center gap-2 rounded-xl bg-[#E87722] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#d16617] disabled:cursor-wait disabled:opacity-60"
               >
                 {salvando && <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />}

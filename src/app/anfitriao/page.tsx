@@ -16,6 +16,7 @@ import BotaoAtivarImovel from './BotaoAtivarImovel';
 import VerificacaoAnfitriao from './VerificacaoAnfitriao';
 import GaleriaCard from '../marketplace/GaleriaCard';
 import LogoGoFerias from '@/components/LogoGoFerias';
+import { limparContagemCamasDoTitulo, limparTituloImovel } from '@/lib/property-title';
 
 type Imovel = {
   id: string;
@@ -23,6 +24,12 @@ type Imovel = {
   neighborhood?: string | null;
   city?: string | null;
   state?: string | null;
+  guests?: number | null;
+  bedrooms?: number | null;
+  beds?: number | null;
+  bathrooms?: number | null;
+  description?: string | null;
+  instant_book?: boolean | null;
   price_per_night: number | string;
   cleaning_fee?: number | string | null;
   is_active: boolean;
@@ -277,7 +284,7 @@ export default function AreaAnfitriao() {
         setNomeAnfitriao(nomeDoPerfil || user.email?.split('@')[0] || 'anfitrião');
         const { data: dadosImoveis, error: erroImoveis } = await supabase
           .from('properties')
-          .select('id, title, neighborhood, city, state, price_per_night, cleaning_fee, is_active, is_paid_slot, plan_type, created_at, images, image_url')
+          .select('id, title, neighborhood, city, state, guests, bedrooms, beds, bathrooms, description, instant_book, price_per_night, cleaning_fee, is_active, is_paid_slot, plan_type, created_at, images, image_url')
           .eq('owner_id', user.id)
           .order('created_at', { ascending: false });
 
@@ -1372,7 +1379,12 @@ export default function AreaAnfitriao() {
                           <p className="mb-1 text-xs font-medium text-slate-500">
                             {[imovel.neighborhood, imovel.city, imovel.state].filter(Boolean).join(', ')}
                           </p>
-                          <h3 className="line-clamp-1 text-base font-bold text-slate-900">{imovel.title}</h3>
+                          <h3 className="line-clamp-1 text-base font-bold text-slate-900">
+                            {limparContagemCamasDoTitulo(limparTituloImovel(imovel.title)) || imovel.title}
+                          </h3>
+                          {typeof imovel.beds === 'number' && Number.isFinite(imovel.beds) && (
+                            <p className="mt-1 text-xs text-slate-500">{imovel.beds} cama(s)</p>
+                          )}
                           <div className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3.5 py-3">
                             <div>
                               <p className="text-xs font-semibold text-slate-800">Publicação</p>
