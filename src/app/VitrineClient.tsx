@@ -7,7 +7,7 @@ import GaleriaCard from './marketplace/GaleriaCard';
 import ModalAutenticacao from '@/components/ModalAutenticacao';
 import LogoGoFerias from '@/components/LogoGoFerias';
 import { supabase } from '@/lib/supabase';
-import { limparTituloImovel } from '@/lib/property-title';
+import { limparContagemCamasDoTitulo, limparTituloImovel } from '@/lib/property-title';
 
 export type Imovel = {
   id: string;
@@ -16,6 +16,7 @@ export type Imovel = {
   city?: string | null;
   state?: string | null;
   guests?: number | null;
+  beds?: number | null;
   price_per_night?: number | string | null;
   cleaning_fee?: number | string | null;
   instant_book?: boolean | null;
@@ -360,58 +361,65 @@ export default function Vitrine({
       </header>
 
       <section className="relative overflow-hidden bg-[#f2f8f8]">
-        <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-10">
+        <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6 sm:py-4 lg:py-5">
           <div>
-            <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-[#E87722] sm:text-sm">
-              Sua próxima viagem começa aqui
-            </p>
-            <h1 className="max-w-4xl text-3xl font-extrabold leading-tight tracking-tight text-[#123c49] sm:text-4xl lg:text-5xl">
+            <h1 className="text-2xl font-extrabold leading-tight tracking-tight text-[#123c49] sm:text-3xl lg:whitespace-nowrap lg:text-3xl">
               Aluguel de temporada direto com o anfitrião
             </h1>
-            <p className="mt-3 max-w-3xl text-sm leading-6 text-gray-600 sm:text-base sm:leading-7">
+            <p className="mt-1 text-xs leading-5 text-gray-600 sm:text-sm lg:whitespace-nowrap lg:leading-4">
               Reserve em todo o Brasil com transparência e zero taxa de intermediação para o hóspede.
             </p>
 
-            <form onSubmit={buscar} className="mt-5 grid gap-2 rounded-3xl border border-gray-100 bg-white p-3 shadow-lg sm:grid-cols-2 lg:grid-cols-4 lg:rounded-full lg:p-2">
-              <label className="min-w-0 px-3 py-2">
-                <span className="block text-xs font-bold uppercase tracking-wide text-gray-500">Destino</span>
-                <input
-                  type="search"
-                  value={destino}
-                  onChange={(event) => {
-                    setDestino(event.target.value);
-                    setFiltroRapidoAtivo('');
-                  }}
-                  placeholder="Para onde você vai? (Ex: cidade, praia ou estado)"
-                  className="mt-1 w-full bg-transparent text-sm outline-none placeholder:text-gray-400"
-                />
-              </label>
-              <label className="min-w-0 border-gray-200 px-3 py-2 sm:border-l">
-                <span className="block text-xs font-bold uppercase tracking-wide text-gray-500">Check-in</span>
+            <form onSubmit={buscar} className="mt-2 grid grid-cols-3 gap-1.5 rounded-2xl border border-gray-100 bg-white p-2 shadow-lg sm:gap-2 lg:mt-1 lg:grid-cols-4 lg:rounded-full lg:p-1.5">
+              <div className="col-span-3 flex min-w-0 items-center gap-2 px-1.5 py-1 lg:col-span-1 lg:px-2">
+                <label className="min-w-0 flex-1">
+                  <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-500 sm:text-xs">Destino</span>
+                  <input
+                    type="search"
+                    value={destino}
+                    onChange={(event) => {
+                      setDestino(event.target.value);
+                      setFiltroRapidoAtivo('');
+                    }}
+                    placeholder="Para onde você vai?"
+                    className="mt-0.5 w-full bg-transparent text-xs outline-none placeholder:text-gray-400 sm:text-sm"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={buscando}
+                  aria-label="Buscar imóveis"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E87722] text-lg text-white transition hover:bg-[#d16617] disabled:bg-gray-300 sm:h-10 sm:w-10"
+                >
+                  {buscando ? '…' : '⌕'}
+                </button>
+              </div>
+              <label className="min-w-0 border-gray-200 px-1.5 py-1 lg:border-l lg:px-2">
+                <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-500 sm:text-xs">Check-in</span>
                 <input
                   type="date"
                   value={checkIn}
                   onChange={(event) => setCheckIn(event.target.value)}
-                  className="mt-1 w-full bg-transparent text-sm outline-none"
+                  className="mt-0.5 w-full min-w-0 bg-transparent text-[11px] outline-none sm:text-sm"
                 />
               </label>
-              <label className="min-w-0 border-gray-200 px-3 py-2 sm:border-l">
-                <span className="block text-xs font-bold uppercase tracking-wide text-gray-500">Check-out</span>
+              <label className="min-w-0 border-gray-200 px-1.5 py-1 lg:border-l lg:px-2">
+                <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-500 sm:text-xs">Check-out</span>
                 <input
                   type="date"
                   min={checkIn || undefined}
                   value={checkOut}
                   onChange={(event) => setCheckOut(event.target.value)}
-                  className="mt-1 w-full bg-transparent text-sm outline-none"
+                  className="mt-0.5 w-full min-w-0 bg-transparent text-[11px] outline-none sm:text-sm"
                 />
               </label>
-              <div className="flex items-center gap-2 border-gray-200 px-3 py-2 sm:border-l">
+              <div className="flex min-w-0 items-center gap-1 border-gray-200 px-1.5 py-1 lg:border-l lg:px-2">
                 <label className="min-w-0 flex-1">
-                  <span className="block text-xs font-bold uppercase tracking-wide text-gray-500">Hóspedes</span>
+                  <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-500 sm:text-xs">Hóspedes</span>
                   <select
                     value={hospedes}
                     onChange={(event) => setHospedes(Number(event.target.value))}
-                    className="mt-1 w-full bg-transparent text-sm outline-none"
+                    className="mt-0.5 w-full bg-transparent text-[11px] outline-none sm:text-sm"
                   >
                     {Array.from({ length: 10 }, (_, index) => index + 1).map((quantidade) => (
                       <option key={quantidade} value={quantidade}>
@@ -420,17 +428,9 @@ export default function Vitrine({
                     ))}
                   </select>
                 </label>
-                <button
-                  type="submit"
-                  disabled={buscando}
-                  aria-label="Buscar imóveis"
-                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#E87722] text-xl text-white transition hover:bg-[#d16617] disabled:bg-gray-300"
-                >
-                  {buscando ? '…' : '⌕'}
-                </button>
               </div>
             </form>
-            <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Filtrar por destino">
+            <div className="mt-2 flex gap-1.5 overflow-x-auto whitespace-nowrap pb-1 lg:mt-1" role="group" aria-label="Filtrar por destino">
               {filtrosRapidos.map((filtro) => {
                 const selecionado = filtroRapidoAtivo === filtro.id;
                 return (
@@ -440,7 +440,7 @@ export default function Vitrine({
                     aria-pressed={selecionado}
                     disabled={buscando}
                     onClick={() => aplicarFiltroRapido(filtro)}
-                    className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-wait disabled:opacity-60 sm:px-4 sm:py-2 sm:text-sm ${
+                    className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition disabled:cursor-wait disabled:opacity-60 sm:text-xs ${
                       selecionado
                         ? 'border-[#155E75] bg-[#155E75] text-white'
                         : 'border-[#155E75]/20 bg-white text-[#155E75] hover:bg-[#155E75]/5'
@@ -456,13 +456,13 @@ export default function Vitrine({
         </div>
       </section>
 
-      <section id="imoveis" className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+      <section id="imoveis" className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-6">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-4 sm:mb-3">
           <div>
             <p className="text-sm font-bold uppercase tracking-[0.15em] text-[#E87722]">
               {resultados ? 'Sua busca' : 'Escolhas para você'}
             </p>
-            <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">
+            <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-gray-900 sm:text-2xl">
               {resultados ? 'Imóveis encontrados' : 'Imóveis em Destaque'}
             </h2>
           </div>
@@ -509,10 +509,10 @@ export default function Vitrine({
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {listaVisivel.map((imovel) => {
               const nota = resumoAvaliacoes[imovel.id];
-              const tituloImovel = limparTituloImovel(imovel.title);
+              const tituloImovel = limparContagemCamasDoTitulo(limparTituloImovel(imovel.title));
               return (
               <article key={imovel.id} className="group overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg">
-                <div className="relative aspect-[4/3] overflow-hidden bg-gray-100">
+                <div className="relative aspect-[16/9] overflow-hidden bg-gray-100">
                   <Link href={urlDoImovel(imovel.id, checkIn, checkOut, hospedes)} aria-label={`Ver ${tituloImovel || 'imóvel'}`}>
                     <GaleriaCard imovel={imovel} mostrarControles={false} />
                   </Link>
@@ -544,14 +544,20 @@ export default function Vitrine({
                   )}
                   <p className="mt-1 text-sm text-gray-500">
                     {imovel.guests ? `Até ${imovel.guests} hóspedes` : 'Confira os detalhes do imóvel'}
+                    {typeof imovel.beds === 'number' && Number.isFinite(imovel.beds) && ` · ${imovel.beds} cama(s)`}
                   </p>
                   <div className="mt-4 flex items-end justify-between gap-3">
-                    <p className="text-sm text-gray-600">
-                      <strong className="text-base text-gray-900">
-                        R$ {Number(imovel.price_per_night || 0).toLocaleString('pt-BR')}
-                      </strong>{' '}
-                      / noite
-                    </p>
+                    <div className="text-sm text-gray-600">
+                      <p>
+                        <strong className="text-base text-gray-900">
+                          R$ {Number(imovel.price_per_night || 0).toLocaleString('pt-BR')}
+                        </strong>{' '}
+                        / noite
+                      </p>
+                      <p className="text-xs text-gray-500">
+                        Taxa de limpeza: R$ {Number(imovel.cleaning_fee ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </p>
+                    </div>
                     <button
                       type="button"
                       onClick={() => void abrirAutenticacao({ tipo: 'reservar', imovelId: imovel.id })}

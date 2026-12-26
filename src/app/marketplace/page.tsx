@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import GaleriaCard from './GaleriaCard';
-import { limparTituloImovel } from '@/lib/property-title';
+import { limparContagemCamasDoTitulo, limparTituloImovel } from '@/lib/property-title';
 import LogoGoFerias from '@/components/LogoGoFerias';
 
 type Coordenadas = {
@@ -19,6 +19,7 @@ type Imovel = {
   neighborhood?: string | null;
   city?: string | null;
   state?: string | null;
+  beds?: number | null;
   price_per_night?: number | string | null;
   cleaning_fee?: number | string | null;
   images?: unknown;
@@ -87,7 +88,7 @@ export default function Marketplace() {
       try {
         const { data, error } = await supabase
           .from('properties')
-          .select('id, title, neighborhood, city, state, price_per_night, cleaning_fee, images, image_url')
+          .select('id, title, neighborhood, city, state, beds, price_per_night, cleaning_fee, images, image_url')
           .eq('is_active', true)
           .order('created_at', { ascending: false });
 
@@ -343,7 +344,10 @@ export default function Marketplace() {
                       )}
                     </div>
 
-                    <p className="mt-0.5 line-clamp-1 text-sm text-gray-500">{limparTituloImovel(imovel.title) || 'Acomodação'}</p>
+                    <p className="mt-0.5 line-clamp-1 text-sm text-gray-500">{limparContagemCamasDoTitulo(limparTituloImovel(imovel.title)) || 'Acomodação'}</p>
+                    {typeof imovel.beds === 'number' && Number.isFinite(imovel.beds) && (
+                      <p className="mt-0.5 text-xs text-gray-500">{imovel.beds} cama(s)</p>
+                    )}
 
                     <div className="mt-1.5 flex flex-wrap items-baseline gap-1">
                       <strong className="text-[15px] font-semibold text-gray-900">

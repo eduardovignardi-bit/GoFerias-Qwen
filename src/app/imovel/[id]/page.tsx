@@ -3,7 +3,7 @@ import { cache } from 'react';
 import type { Metadata } from 'next';
 import { supabase } from '@/lib/supabase';
 import ConteudoImovel from './ConteudoImovel';
-import { limparMarcadoresAvaliacao, limparTituloImovel } from '@/lib/property-title';
+import { limparContagemCamasDoTitulo, limparMarcadoresAvaliacao, limparTituloImovel } from '@/lib/property-title';
 
 const DOMINIO = 'https://www.goferias.com.br';
 
@@ -16,6 +16,7 @@ type ImovelSeo = {
   state: string | null;
   images: unknown;
   image_url: string | null;
+  beds: number | null;
   price_per_night: number | string | null;
 };
 
@@ -27,7 +28,7 @@ type PaginaDetalhesImovelProps = {
 const buscarImovelSeo = cache(async (id: string): Promise<ImovelSeo | null> => {
   const { data, error } = await supabase
     .from('properties')
-    .select('id, title, description, city, neighborhood, state, images, image_url, price_per_night')
+    .select('id, title, description, city, neighborhood, state, images, image_url, beds, price_per_night')
     .eq('id', id)
     .maybeSingle();
 
@@ -65,7 +66,7 @@ function obterFotoPrincipal(imovel: ImovelSeo): string | undefined {
 }
 
 function obterTitulo(imovel: ImovelSeo): string {
-  return limparTituloImovel(imovel.title) || `Imóvel para temporada em ${imovel.city || imovel.neighborhood || 'destaque'}`;
+  return limparContagemCamasDoTitulo(limparTituloImovel(imovel.title)) || `Imóvel para temporada em ${imovel.city || imovel.neighborhood || 'destaque'}`;
 }
 
 function obterDescricao(imovel: ImovelSeo): string {
@@ -124,7 +125,10 @@ export async function generateMetadata({
     return obterMetadataFallback(id);
   }
 
-  const tituloImovel = obterTitulo(imovel);
+  const quantidadeCamas = typeof imovel.beds === 'number' && Number.isFinite(imovel.beds)
+    ? ` · ${imovel.beds} cama(s)`
+    : '';
+  const tituloImovel = `${obterTitulo(imovel)}${quantidadeCamas}`;
   const destino = obterDestino(imovel);
   const diaria = Number(imovel.price_per_night);
   const valorFormatado = Number.isFinite(diaria) && diaria > 0
@@ -196,7 +200,12 @@ async function PaginaImovelDinamica({ params, searchParams }: PaginaDetalhesImov
     ? {
         '@context': 'https://schema.org',
         '@type': 'VacationRental',
-        name: obterTitulo(imovel),
+        name: `${obterTitulo(imovel)}${typeof imovel.beds === 'number' && Number.isFinite(imovel.beds)
+          ? ` · ${imovel.beds} cama(s)`
+          : ''}`,
+        ...(typeof imovel.beds === 'number' && Number.isFinite(imovel.beds)
+          ? { numberOfBeds: imovel.beds }
+          : {}),
         description: obterDescricao(imovel),
         ...(fotoPrincipal ? { image: [fotoPrincipal] } : {}),
         ...(imovel.city || imovel.neighborhood

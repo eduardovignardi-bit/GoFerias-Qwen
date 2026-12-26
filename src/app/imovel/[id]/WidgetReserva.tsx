@@ -441,7 +441,9 @@ export default function WidgetReserva({
       <div className="mb-4 flex items-baseline justify-between">
         <div>
           <strong className="text-2xl font-bold text-[#222222]">{formatarMoeda(diariaExibida)}</strong>
-          <span className="text-sm text-gray-600"> / noite</span>
+          <span className="text-sm text-gray-600">
+            {checkIn && checkOut && noites > 0 ? ' média/noite com limpeza' : ' / noite'}
+          </span>
         </div>
       </div>
 

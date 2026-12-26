@@ -7,7 +7,7 @@ import Image from 'next/image';
 import { supabase } from '@/lib/supabase';
 import LogoGoFerias from '@/components/LogoGoFerias';
 import WidgetReserva from './WidgetReserva';
-import { limparMarcadoresAvaliacao, limparTituloImovel } from '@/lib/property-title';
+import { limparContagemCamasDoTitulo, limparMarcadoresAvaliacao, limparTituloImovel } from '@/lib/property-title';
 
 type Imovel = {
   id: string;
@@ -396,7 +396,8 @@ export default function ConteudoImovel({
 
       <main className="mx-auto max-w-6xl px-6 py-8">
         <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">
-          {limparTituloImovel(imovel.title) || 'Detalhes do imóvel'}
+          {limparContagemCamasDoTitulo(limparTituloImovel(imovel.title)) || 'Detalhes do imóvel'}
+          {typeof imovel.beds === 'number' && Number.isFinite(imovel.beds) && ` · ${imovel.beds} cama(s)`}
         </h1>
         <p className="mb-6 mt-1 text-sm font-medium text-gray-600 underline">
           {imovel.neighborhood ? `${imovel.neighborhood}, ` : ''}
@@ -429,18 +430,22 @@ export default function ConteudoImovel({
         </div>
 
         {fotos.length > 0 && (
-          <div className="relative mb-10 grid h-[320px] grid-cols-1 gap-2 overflow-hidden rounded-2xl bg-gray-100 sm:h-[420px] md:grid-cols-4">
-            <div className="h-full md:col-span-2">
+          <div className={`relative mb-10 grid h-[320px] grid-cols-1 gap-2 overflow-hidden rounded-2xl bg-gray-100 sm:h-[420px] ${fotos.length > 1 ? 'md:grid-cols-4' : 'md:grid-cols-1'}`}>
+            <div className={`h-full ${fotos.length > 1 ? 'md:col-span-2' : ''}`}>
               <img src={fotos[0]} alt="Foto principal do imóvel" className="h-full w-full object-cover" />
             </div>
-            <div className="hidden h-full grid-rows-2 gap-2 md:grid">
-              {fotos[1] && <img src={fotos[1]} alt="Foto 2 do imóvel" className="h-full w-full object-cover" />}
-              {fotos[2] && <img src={fotos[2]} alt="Foto 3 do imóvel" className="h-full w-full object-cover" />}
-            </div>
-            <div className="hidden h-full grid-rows-2 gap-2 md:grid">
-              {fotos[3] && <img src={fotos[3]} alt="Foto 4 do imóvel" className="h-full w-full object-cover" />}
-              {fotos[4] && <img src={fotos[4]} alt="Foto 5 do imóvel" className="h-full w-full object-cover" />}
-            </div>
+            {fotos.length > 1 && (
+              <>
+                <div className="hidden h-full grid-rows-2 gap-2 md:grid">
+                  {fotos[1] && <img src={fotos[1]} alt="Foto 2 do imóvel" className="h-full w-full object-cover" />}
+                  {fotos[2] && <img src={fotos[2]} alt="Foto 3 do imóvel" className="h-full w-full object-cover" />}
+                </div>
+                <div className="hidden h-full grid-rows-2 gap-2 md:grid">
+                  {fotos[3] && <img src={fotos[3]} alt="Foto 4 do imóvel" className="h-full w-full object-cover" />}
+                  {fotos[4] && <img src={fotos[4]} alt="Foto 5 do imóvel" className="h-full w-full object-cover" />}
+                </div>
+              </>
+            )}
 
             {fotos.length > 1 && (
               <button
@@ -460,7 +465,8 @@ export default function ConteudoImovel({
               <h2 className="text-xl font-semibold text-gray-900">Espaço inteiro</h2>
               <p className="mt-1.5 text-sm font-medium text-gray-700">
                 {imovel.guests || 2} hóspede(s) · {imovel.bedrooms || 1} quarto(s) ·{' '}
-                {imovel.beds || 1} cama(s) · {imovel.bathrooms || 1} banheiro(s)
+                {typeof imovel.beds === 'number' && Number.isFinite(imovel.beds) ? `${imovel.beds} cama(s) · ` : ''}
+                {imovel.bathrooms || 1} banheiro(s)
               </p>
             </section>
 

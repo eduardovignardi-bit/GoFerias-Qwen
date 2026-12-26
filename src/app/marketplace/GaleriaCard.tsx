@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { limparContagemCamasDoTitulo, limparTituloImovel } from '@/lib/property-title';
 
 type ImovelGaleria = {
   images?: unknown;
@@ -45,7 +46,7 @@ export default function GaleriaCard({
     <div className="relative h-full w-full bg-gray-100 group overflow-hidden">
       <img
         src={listaFotos[indice]}
-        alt={imovel.title || ''}
+        alt={limparContagemCamasDoTitulo(limparTituloImovel(imovel.title))}
         className="h-full w-full object-cover group-hover:scale-105 transition duration-500"
       />
 
