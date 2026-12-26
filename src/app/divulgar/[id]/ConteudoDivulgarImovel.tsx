@@ -89,9 +89,9 @@ export default function ConteudoDivulgarImovel({ imovel }: { imovel: ImovelDivul
                 />
               </div>
               {imovel.fotos.length > 1 && (
-                <div className="grid grid-cols-2 gap-2 md:col-span-2 md:max-h-[480px] md:grid-cols-1 md:overflow-y-auto">
-                  {imovel.fotos.slice(1).map((foto, indice) => (
-                    <div key={foto} className="relative aspect-[4/3] overflow-hidden bg-slate-200 md:aspect-[16/9]">
+                <div className="grid grid-cols-2 gap-2 md:col-span-2 md:min-h-0 md:grid-cols-1 md:grid-rows-2">
+                  {imovel.fotos.slice(1, 3).map((foto, indice) => (
+                    <div key={foto} className="relative min-h-0 aspect-[4/3] overflow-hidden bg-slate-200 md:aspect-auto">
                       <Image
                         src={foto}
                         alt={`Foto ${indice + 2} de ${imovel.title}`}
