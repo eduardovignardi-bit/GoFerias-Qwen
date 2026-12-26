@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createAuthenticatedSupabaseClient } from '@/lib/supabase';
 import { calcularDiariasPorPeriodo } from '@/lib/pricing';
+import { PARTNER_COMMISSION_RATE, PLATFORM_COMMISSION_RATE } from '@/lib/billing';
 
 function dataIsoValida(valor: unknown): valor is string {
   if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
 
     const { data: imovel, error: erroImovel } = await sessao.supabaseDados
       .from('properties')
-      .select('id, owner_id, is_active, instant_book, price_per_night, cleaning_fee, guests')
+      .select('id, owner_id, is_active, instant_book, price_per_night, cleaning_fee, guests, plan_type')
       .eq('id', propertyId)
       .maybeSingle();
     if (erroImovel) throw new Error(`Não foi possível verificar o imóvel: ${erroImovel.message}`);
@@ -124,6 +125,9 @@ export async function POST(request: Request) {
         nights: noites,
         cleaning_fee: limpeza,
         total_price: Math.round((calculoDiarias.totalDiarias + limpeza) * 100) / 100,
+        commission_rate: imovel.plan_type === 'commission_5'
+          ? PARTNER_COMMISSION_RATE
+          : PLATFORM_COMMISSION_RATE,
         status: 'approved',
       })
       .select('id')

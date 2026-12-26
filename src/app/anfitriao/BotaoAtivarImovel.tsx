@@ -6,7 +6,14 @@ import { supabase } from '@/lib/supabase';
 import { PROPERTY_MONTHLY_PRICE } from '@/lib/billing';
 
 type Props = {
-  imovel: { id: string };
+  imovel: {
+    id: string;
+    title?: string;
+    is_active?: boolean | null;
+    is_paid_slot?: boolean | null;
+    plan_type?: 'free' | 'monthly_fixed' | 'commission_5' | 'admin_override' | null;
+    pending_plan_token?: string | null;
+  };
   onActivated?: () => void;
 };
 
@@ -20,6 +27,18 @@ async function lerResposta(resposta: Response) {
 }
 
 export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
+  const planoMensalAtual =
+    imovel.plan_type === 'monthly_fixed' ||
+    (imovel.plan_type !== 'commission_5' && imovel.is_paid_slot === true);
+  const planoParceiroAtual = imovel.plan_type === 'commission_5';
+  const aguardandoPagamento = Boolean(imovel.pending_plan_token);
+  const planoAtual = planoMensalAtual
+    ? 'Plano Mensal'
+    : planoParceiroAtual
+      ? 'Plano Parceiro'
+      : imovel.plan_type === 'admin_override'
+        ? 'Plano administrado'
+        : 'Nenhum plano escolhido';
   const [mostrarPlanos, setMostrarPlanos] = useState(false);
   const [gerando, setGerando] = useState(false);
   const [aceitouTermos, setAceitouTermos] = useState(false);
@@ -53,7 +72,7 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ propertyId: imovel.id, aceitouTermos: true }),
+        body: JSON.stringify({ propertyId: imovel.id, aceitouTermos: true, confirmouTroca: true }),
       });
       const dados = await lerResposta(resposta);
       if (!resposta.ok) throw new Error(dados.error || 'Erro ao iniciar o pagamento.');
@@ -83,7 +102,7 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ propertyId: imovel.id, aceitouTermos: true }),
+        body: JSON.stringify({ propertyId: imovel.id, aceitouTermos: true, confirmouTroca: true }),
       });
       const dados = await lerResposta(resposta);
       if (!resposta.ok) throw new Error(dados.error || 'Não foi possível ativar o plano parceiro.');
@@ -101,15 +120,17 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
     <>
       <button
         type="button"
+        disabled={aguardandoPagamento}
         onClick={(event) => {
           event.stopPropagation();
+          if (aguardandoPagamento) return;
           setErro('');
           setAceitouTermos(false);
           setMostrarPlanos(true);
         }}
-        className="rounded-lg bg-[#E87722] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#d16617]"
+        className="rounded-lg bg-[#E87722] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#d16617] disabled:cursor-wait disabled:opacity-70"
       >
-        Escolher plano
+        {aguardandoPagamento ? 'Mensal aguardando pagamento' : planoAtual === 'Nenhum plano escolhido' ? 'Escolher plano' : 'Alterar plano'}
       </button>
 
       {mostrarPlanos && typeof document !== 'undefined' && createPortal(
@@ -129,12 +150,14 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#155E75]">Ativação de imóvel</p>
+                <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#155E75]">
+                  {planoAtual === 'Nenhum plano escolhido' ? 'Ativação de imóvel' : 'Plano por imóvel'}
+                </p>
                 <h2 id="ativar-imovel-titulo" className="mt-1 text-xl font-bold text-slate-950">
-                  Escolha como ativar
+                  {planoAtual === 'Nenhum plano escolhido' ? 'Escolha um plano' : 'Alterar plano'}
                 </h2>
                 <p className="mt-2 text-sm text-slate-600">
-                  Selecione a modalidade de cobrança para publicar este anúncio.
+                  {imovel.title ? `${imovel.title} · ` : ''}Escolha como este imóvel será cobrado.
                 </p>
               </div>
               <button
@@ -150,6 +173,16 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
             {erro && (
               <p role="alert" className="mt-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
                 {erro}
+              </p>
+            )}
+
+            <p className="mt-5 rounded-xl border border-cyan-200 bg-cyan-50 px-4 py-3 text-sm text-cyan-950">
+              Plano atual: <strong>{planoAtual}</strong>
+            </p>
+
+            {planoMensalAtual && (
+              <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                A data final do período Mensal pago não é registrada pelo sistema; por isso, a troca para Parceiro não pode ser agendada com segurança.
               </p>
             )}
 
@@ -179,40 +212,56 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
             </label>
 
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
-              <article className="flex flex-col rounded-2xl border border-slate-200 p-5">
-                <h3 className="font-bold text-slate-900">Plano Mensal Fixo</h3>
+              <article className={`flex flex-col rounded-2xl border p-5 ${
+                planoMensalAtual ? 'border-[#155E75] bg-cyan-50/60 ring-2 ring-[#155E75]/20' : 'border-slate-200'
+              }`}>
+                <h3 className="flex items-center justify-between gap-2 font-bold text-slate-900">
+                  Plano Mensal Fixo
+                  {planoMensalAtual && <span className="text-xs text-[#155E75]">Plano atual</span>}
+                </h3>
                 <p className="mt-2 text-2xl font-bold text-slate-950">
                   R$ {PROPERTY_MONTHLY_PRICE.toFixed(2).replace('.', ',')}
                   <span className="text-sm font-medium text-slate-500">/mês</span>
                 </p>
                 <p className="mt-2 flex-1 text-sm leading-6 text-slate-600">
-                  0% de comissão por reserva. A ativação ocorre após a autorização da assinatura no Mercado Pago.
+                  Por imóvel. 0% de comissão sobre diárias; a taxa de limpeza continua 100% do anfitrião. Só ativa após confirmação no servidor pelo Mercado Pago.
                 </p>
                 <button
                   type="button"
                   onClick={() => void handlePlanoMensal()}
-                  disabled={gerando || !aceitouTermos}
+                  disabled={gerando || !aceitouTermos || aguardandoPagamento || planoMensalAtual}
                   className="mt-5 rounded-xl bg-[#155E75] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#104b5e] disabled:cursor-wait disabled:opacity-60"
                 >
-                  {gerando ? 'Conectando...' : 'Continuar para pagamento'}
+                  {gerando ? 'Conectando...' : planoMensalAtual ? 'Plano atual' : 'Confirmar troca e continuar para pagamento'}
                 </button>
               </article>
 
-              <article className="flex flex-col rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5">
-                <h3 className="font-bold text-slate-900">Plano Parceiro</h3>
+              <article className={`flex flex-col rounded-2xl border p-5 ${
+                planoParceiroAtual ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-600/20' : 'border-emerald-200 bg-emerald-50/60'
+              }`}>
+                <h3 className="flex items-center justify-between gap-2 font-bold text-slate-900">
+                  Plano Parceiro
+                  {planoParceiroAtual && <span className="text-xs text-emerald-800">Plano atual</span>}
+                </h3>
                 <p className="mt-2 text-2xl font-bold text-slate-950">
                   5% <span className="text-sm font-medium text-slate-500">por reserva</span>
                 </p>
                 <p className="mt-2 flex-1 text-sm leading-6 text-slate-600">
-                  R$ 0,00 de mensalidade fixa. O imóvel é ativado imediatamente; a comissão de 5% incide somente sobre as diárias. A taxa de limpeza é 100% do anfitrião.
+                  R$ 0,00/mês. Ao confirmar, ativa para novas reservas; comissão de 5% somente sobre diárias e taxa de limpeza 100% do anfitrião. Reservas anteriores mantêm sua comissão gravada.
                 </p>
                 <button
                   type="button"
                   onClick={() => void handlePlanoParceiro()}
-                  disabled={gerando || !aceitouTermos}
+                  disabled={gerando || !aceitouTermos || aguardandoPagamento || planoMensalAtual || planoParceiroAtual}
                   className="mt-5 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white transition hover:bg-emerald-800 disabled:cursor-wait disabled:opacity-60"
                 >
-                  {gerando ? 'Ativando...' : 'Ativar plano parceiro'}
+                  {gerando
+                    ? 'Ativando...'
+                    : planoMensalAtual
+                      ? 'Indisponível sem data do período pago'
+                      : planoParceiroAtual
+                        ? 'Plano atual'
+                        : 'Confirmar e aplicar Plano Parceiro'}
                 </button>
               </article>
             </div>
