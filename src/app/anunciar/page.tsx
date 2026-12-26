@@ -38,7 +38,7 @@ export default function AnunciarPage() {
           <div className="mt-10 grid gap-5 text-left md:grid-cols-2">
             <article className="relative flex flex-col rounded-3xl border-2 border-[#155E75] bg-white p-6 shadow-lg sm:p-8">
               <span className="absolute -top-3 left-6 rounded-full bg-[#155E75] px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">
-                Mais escolhido
+                SEM MENSALIDADE
               </span>
               <h2 className="mt-2 text-xl font-bold">Plano Parceiro</h2>
               <p className="mt-5 text-3xl font-extrabold text-[#123c49]">
@@ -59,6 +59,18 @@ export default function AnunciarPage() {
               </p>
             </article>
           </div>
+
+          <ul className="mt-7 grid gap-3 text-left sm:grid-cols-3">
+            <li className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700">
+              Reserva direta com o anfitrião
+            </li>
+            <li className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700">
+              Zero taxa para o hóspede
+            </li>
+            <li className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700">
+              Anfitrião verificado com foto/documento e aprovação manual
+            </li>
+          </ul>
 
           <Link
             href={linkAnunciar}
