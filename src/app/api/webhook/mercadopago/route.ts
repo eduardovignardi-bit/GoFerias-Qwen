@@ -1,16 +1,11 @@
 import { NextResponse } from 'next/server';
 import { MercadoPagoConfig, Payment, PreApproval } from 'mercadopago';
 import { createClient } from '@supabase/supabase-js';
-import {
-  PARTNER_COMMISSION_RATE,
-  PLATFORM_COMMISSION_RATE,
-  PROPERTY_MONTHLY_PRICE,
-} from '@/lib/billing';
+import { PROPERTY_MONTHLY_PRICE } from '@/lib/billing';
 
 function obterSupabaseAdmin() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
-  if (!serviceRoleKey) throw new Error('Credencial administrativa do Supabase ausente no servidor.');
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
   return createClient(supabaseUrl, serviceRoleKey);
 }
 
@@ -109,51 +104,6 @@ export async function POST(request: Request) {
         return NextResponse.json({ recebido: true, tipo: 'reserva' }, { status: 200 });
       }
 
-      const { data: trocaPendente, error: erroTrocaPendente } = await supabaseAdmin
-        .from('properties')
-        .select('id, plan_type')
-        .eq('pending_plan_token', referencia)
-        .maybeSingle();
-      if (erroTrocaPendente) throw erroTrocaPendente;
-      if (trocaPendente) {
-        if (
-          statusPgto === 'approved' &&
-          valorPagoCentavos === Math.round(PROPERTY_MONTHLY_PRICE * 100)
-        ) {
-          const taxaComissaoAnterior =
-            trocaPendente.plan_type === 'commission_5'
-              ? PARTNER_COMMISSION_RATE
-              : PLATFORM_COMMISSION_RATE;
-          const { error: erroReservas } = await supabaseAdmin
-            .from('bookings')
-            .update({ commission_rate: taxaComissaoAnterior })
-            .eq('property_id', trocaPendente.id)
-            .is('commission_rate', null);
-          if (erroReservas) throw erroReservas;
-
-          const { error: erroAtivacao } = await supabaseAdmin
-            .from('properties')
-            .update({
-              is_active: true,
-              is_paid_slot: true,
-              plan_type: 'monthly_fixed',
-              pending_plan_token: null,
-              pending_subscription_id: null,
-            })
-            .eq('id', trocaPendente.id)
-            .eq('pending_plan_token', referencia);
-          if (erroAtivacao) throw erroAtivacao;
-        } else if (['cancelled', 'rejected', 'refunded', 'charged_back', 'expired'].includes(statusPgto || '')) {
-          const { error: erroLimpar } = await supabaseAdmin
-            .from('properties')
-            .update({ pending_plan_token: null, pending_subscription_id: null })
-            .eq('id', trocaPendente.id)
-            .eq('pending_plan_token', referencia);
-          if (erroLimpar) throw erroLimpar;
-        }
-        return NextResponse.json({ recebido: true, tipo: 'pagamento_plano_pendente' }, { status: 200 });
-      }
-
       // Se não é reserva, verifica se é pagamento avulso de Assinatura de Imóvel Adicional
       const valorAssinaturaCentavos = Math.round(PROPERTY_MONTHLY_PRICE * 100);
       if (statusPgto === 'approved' && valorPagoCentavos === valorAssinaturaCentavos) {
@@ -176,62 +126,6 @@ export async function POST(request: Request) {
       (Number(assinatura.auto_recurring?.transaction_amount) || 0) * 100
     );
     const valorEsperadoCentavos = Math.round(PROPERTY_MONTHLY_PRICE * 100);
-
-    const { data: trocaPendente, error: erroTrocaPendente } = imovelId
-      ? await supabaseAdmin
-          .from('properties')
-          .select('id, plan_type, pending_subscription_id')
-          .eq('pending_plan_token', imovelId)
-          .maybeSingle()
-      : { data: null, error: null };
-    if (erroTrocaPendente) throw erroTrocaPendente;
-
-    if (trocaPendente) {
-      const assinaturaCorresponde =
-        !trocaPendente.pending_subscription_id ||
-        trocaPendente.pending_subscription_id === String(paymentId);
-      const planoValido =
-        assinatura.auto_recurring?.currency_id === 'BRL' &&
-        valorAssinaturaCentavos === Math.round(PROPERTY_MONTHLY_PRICE * 100);
-
-      if (assinatura.status === 'authorized' && assinaturaCorresponde && planoValido) {
-        const taxaComissaoAnterior =
-          trocaPendente.plan_type === 'commission_5'
-            ? PARTNER_COMMISSION_RATE
-            : PLATFORM_COMMISSION_RATE;
-        const { error: erroReservas } = await supabaseAdmin
-          .from('bookings')
-          .update({ commission_rate: taxaComissaoAnterior })
-          .eq('property_id', trocaPendente.id)
-          .is('commission_rate', null);
-        if (erroReservas) throw erroReservas;
-
-        const { error: erroAtivacao } = await supabaseAdmin
-          .from('properties')
-          .update({
-            is_active: true,
-            is_paid_slot: true,
-            plan_type: 'monthly_fixed',
-            pending_plan_token: null,
-            pending_subscription_id: null,
-          })
-          .eq('id', trocaPendente.id)
-          .eq('pending_plan_token', imovelId);
-        if (erroAtivacao) throw erroAtivacao;
-      } else if (
-        ['paused', 'cancelled', 'expired'].includes(assinatura.status || '') ||
-        (assinatura.status === 'authorized' && (!assinaturaCorresponde || !planoValido))
-      ) {
-        const { error: erroLimpar } = await supabaseAdmin
-          .from('properties')
-          .update({ pending_plan_token: null, pending_subscription_id: null })
-          .eq('id', trocaPendente.id)
-          .eq('pending_plan_token', imovelId);
-        if (erroLimpar) throw erroLimpar;
-      }
-
-      return NextResponse.json({ recebido: true, tipo: 'troca_plano' }, { status: 200 });
-    }
 
     if (
       imovelId &&

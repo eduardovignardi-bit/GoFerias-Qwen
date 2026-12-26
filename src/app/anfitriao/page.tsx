@@ -36,7 +36,6 @@ type Imovel = {
   is_active: boolean;
   is_paid_slot?: boolean | null;
   plan_type?: 'free' | 'monthly_fixed' | 'commission_5' | 'admin_override' | null;
-  pending_plan_token?: string | null;
   created_at?: string | null;
   images?: unknown;
   image_url?: string | null;
@@ -54,7 +53,6 @@ type Reserva = {
   nights: number | null;
   cleaning_fee: number | string | null;
   total_price: number | string | null;
-  commission_rate?: number | string | null;
   status?: string | null;
   guest_phone?: string | null;
   guest_phone_number?: string | null;
@@ -99,13 +97,6 @@ const formatarMoeda = (valor: number) =>
 
 const taxaComissaoImovel = (imovel?: Imovel) =>
   imovel?.plan_type === 'commission_5' ? PARTNER_COMMISSION_RATE : PLATFORM_COMMISSION_RATE;
-
-const taxaComissaoReserva = (imovel: Imovel | undefined, reserva: Reserva) => {
-  const taxaGravada = Number(reserva.commission_rate);
-  return reserva.commission_rate != null && Number.isFinite(taxaGravada) && taxaGravada >= 0 && taxaGravada <= 1
-    ? taxaGravada
-    : taxaComissaoImovel(imovel);
-};
 
 const formatarData = (valor: string) => {
   const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor);
@@ -298,7 +289,7 @@ export default function AreaAnfitriao() {
         setNomeAnfitriao(nomeDoPerfil || user.email?.split('@')[0] || 'anfitrião');
         const { data: dadosImoveis, error: erroImoveis } = await supabase
           .from('properties')
-          .select('id, title, neighborhood, city, state, guests, bedrooms, beds, bathrooms, description, instant_book, price_per_night, cleaning_fee, is_active, is_paid_slot, plan_type, pending_plan_token, created_at, images, image_url')
+          .select('id, title, neighborhood, city, state, guests, bedrooms, beds, bathrooms, description, instant_book, price_per_night, cleaning_fee, is_active, is_paid_slot, plan_type, created_at, images, image_url')
           .eq('owner_id', user.id)
           .order('created_at', { ascending: false });
 
@@ -604,10 +595,7 @@ export default function AreaAnfitriao() {
   };
 
   const imoveisAtivos = imoveis.filter((imovel) => imovel.is_active);
-  const imoveisPendentesAtivacao = imoveis.filter(
-    (imovel) => !imovel.is_active && !imovel.pending_plan_token
-  );
-  const imoveisAguardandoPagamento = imoveis.filter((imovel) => !!imovel.pending_plan_token);
+  const imoveisPendentesAtivacao = imoveis.filter((imovel) => !imovel.is_active);
   const quantidadeImoveisParceiros = imoveisAtivos.filter(
     (imovel) => imovel.plan_type === 'commission_5'
   ).length;
@@ -636,7 +624,7 @@ export default function AreaAnfitriao() {
         0
       );
       const imovel = imoveis.find((item) => item.id === reserva.property_id);
-      return soma + diariaReserva * taxaComissaoReserva(imovel, reserva);
+      return soma + diariaReserva * taxaComissaoImovel(imovel);
     }, 0);
 
     return {
@@ -685,7 +673,7 @@ export default function AreaAnfitriao() {
       const bruto = Number(reserva.total_price) || 0;
       const diarias = Math.max(bruto - (Number(reserva.cleaning_fee) || 0), 0);
       const imovel = imoveis.find((item) => item.id === reserva.property_id);
-      return total + bruto - diarias * taxaComissaoReserva(imovel, reserva);
+      return total + bruto - diarias * taxaComissaoImovel(imovel);
     }, 0);
     const hojeIso = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}-${String(agora.getDate()).padStart(2, '0')}`;
     const proximaReserva = reservasValidas
@@ -699,7 +687,7 @@ export default function AreaAnfitriao() {
           const bruto = Number(proximaReserva.total_price) || 0;
           const diarias = Math.max(bruto - (Number(proximaReserva.cleaning_fee) || 0), 0);
           const imovel = imoveis.find((item) => item.id === proximaReserva.property_id);
-          return bruto - diarias * taxaComissaoReserva(imovel, proximaReserva);
+          return bruto - diarias * taxaComissaoImovel(imovel);
         })()
       : 0;
 
@@ -769,7 +757,7 @@ export default function AreaAnfitriao() {
                 const limpeza = Number(reserva.cleaning_fee) || 0;
                 const bruto = Number(reserva.total_price) || 0;
                 const diarias = Math.max(bruto - limpeza, 0);
-                const taxaComissao = taxaComissaoReserva(imovel, reserva);
+                const taxaComissao = taxaComissaoImovel(imovel);
                 const comissao = diarias * taxaComissao;
                 const noites = reserva.nights ?? Math.max(
                   diasEntreDatas(reserva.check_in, reserva.check_out),
@@ -874,7 +862,7 @@ export default function AreaAnfitriao() {
     </div>
   );
 
-  const renderPlano = (mostrarAcao = true) => {
+  const renderPlano = () => {
     const imovelPendente = imoveisPendentesAtivacao[0];
 
     return (
@@ -920,7 +908,7 @@ export default function AreaAnfitriao() {
               {carregandoDados ? '—' : quantidadeImoveisParceiros}
             </p>
           </div>
-          {mostrarAcao && <div className="flex items-center px-6 py-5">
+          <div className="flex items-center px-6 py-5">
             {carregandoDados ? (
               <div className="h-10 w-full animate-pulse rounded-xl bg-slate-100" />
             ) : imovelPendente ? (
@@ -934,16 +922,11 @@ export default function AreaAnfitriao() {
                 {imoveisAtivos.length === 0 ? 'Ativar imóvel' : 'Adicionar imóvel'}
               </button>
             )}
-          </div>}
+          </div>
         </div>
         {imoveisPendentesAtivacao.length > 0 && !carregandoDados && (
           <p className="border-t border-slate-100 px-6 py-3 text-xs text-amber-800">
             {imoveisPendentesAtivacao.length} imóvel(is) aguardando escolha de plano.
-          </p>
-        )}
-        {imoveisAguardandoPagamento.length > 0 && !carregandoDados && (
-          <p className="border-t border-slate-100 px-6 py-3 text-xs text-amber-800">
-            {imoveisAguardandoPagamento.length} imóvel(is) com Plano Mensal aguardando confirmação do Mercado Pago.
           </p>
         )}
       </section>
@@ -1381,19 +1364,15 @@ export default function AreaAnfitriao() {
                             {imovel.is_active ? 'Ativo' : 'Inativo'}
                           </span>
                           <span className={`absolute right-3 top-3 rounded-full px-3 py-1.5 text-xs font-semibold shadow-sm ${
-                            imovel.pending_plan_token
-                              ? 'bg-amber-100/95 text-amber-900'
-                              : imovel.plan_type === 'commission_5'
+                            imovel.plan_type === 'commission_5'
                               ? 'bg-emerald-600/95 text-white'
                               : 'bg-slate-900/90 text-white'
                           }`}>
-                            {imovel.pending_plan_token
-                              ? 'Mensal aguardando pagamento'
-                              : imovel.plan_type === 'commission_5'
-                                ? 'Plano Parceiro · 5% por reserva'
-                                : imovel.plan_type === 'monthly_fixed' || imovel.is_paid_slot
-                                  ? `Plano Mensal · ${formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês`
-                                  : 'Escolha um plano'}
+                            {imovel.plan_type === 'commission_5'
+                              ? 'Plano Parceiro · 5% por reserva'
+                              : imovel.plan_type === 'monthly_fixed' || imovel.is_paid_slot
+                                ? `Plano Mensal · ${formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês`
+                                : 'Escolha um plano'}
                           </span>
                           <span className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-slate-950/70 px-2.5 py-1.5 text-xs font-medium text-white backdrop-blur-sm">
                             <IconePainel nome="camera" className="h-3.5 w-3.5" />
@@ -1415,15 +1394,13 @@ export default function AreaAnfitriao() {
                             <div>
                               <p className="text-xs font-semibold text-slate-800">Publicação</p>
                               <p className="mt-0.5 text-[11px] text-slate-500">
-                                {imovel.pending_plan_token
-                                  ? 'Plano anterior mantido até confirmação do Mercado Pago'
-                                  : imovel.plan_type === 'commission_5'
-                                    ? '5% de comissão somente sobre diárias'
-                                    : imovel.plan_type === 'monthly_fixed' || imovel.is_paid_slot
-                                      ? 'Mensalidade fixa e 0% de comissão'
-                                      : imovel.is_active
-                                        ? 'Plano não definido; escolha uma modalidade'
-                                        : 'Rascunho; escolha um plano para publicar'}
+                                {imovel.plan_type === 'commission_5'
+                                  ? '5% de comissão somente sobre diárias'
+                                  : imovel.plan_type === 'monthly_fixed' || imovel.is_paid_slot
+                                    ? 'Mensalidade fixa e 0% de comissão'
+                                    : imovel.is_active
+                                      ? 'Plano não definido; pause e escolha uma modalidade'
+                                      : 'Rascunho; escolha um plano para publicar'}
                               </p>
                             </div>
                             <button
@@ -1506,11 +1483,8 @@ export default function AreaAnfitriao() {
                               <IconePainel nome="external" className="h-3.5 w-3.5" />
                               Ver como hóspede
                             </a>
-                            {userId && (
-                              <BotaoAtivarImovel
-                                imovel={imovel}
-                                onActivated={recarregarDadosUsuario}
-                              />
+                            {!imovel.is_active && (
+                              <BotaoAtivarImovel imovel={imovel} onActivated={recarregarDadosUsuario} />
                             )}
                           </div>
                         </div>
@@ -1570,47 +1544,7 @@ export default function AreaAnfitriao() {
 
         {abaAtiva === 'assinatura' && (
           <div role="tabpanel" className="space-y-6">
-            {renderPlano(false)}
-            <section aria-labelledby="planos-por-imovel-titulo" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-              <div className="mb-5">
-                <h2 id="planos-por-imovel-titulo" className="text-lg font-bold text-slate-900">
-                  Planos por imóvel
-                </h2>
-                <p className="mt-1 text-sm text-slate-600">
-                  Escolha ou altere a modalidade de cada anúncio. A troca para Mensal só é aplicada após confirmação pelo Mercado Pago.
-                </p>
-              </div>
-              {carregandoDados ? (
-                <p role="status" className="text-sm text-slate-500">Carregando seus imóveis…</p>
-              ) : imoveis.length === 0 ? (
-                <p className="text-sm text-slate-500">Nenhum imóvel disponível para configurar.</p>
-              ) : (
-                <div className="divide-y divide-slate-100">
-                  {imoveis.map((imovel) => (
-                    <div key={imovel.id} className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
-                      <div>
-                        <p className="font-semibold text-slate-900">{limparTituloImovel(imovel.title) || imovel.title}</p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          {imovel.pending_plan_token
-                            ? 'Mensal aguardando pagamento'
-                            : imovel.plan_type === 'commission_5'
-                              ? 'Plano Parceiro · 5% sobre diárias'
-                              : imovel.plan_type === 'monthly_fixed' || imovel.is_paid_slot
-                                ? `Plano Mensal · ${formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês`
-                                : 'Sem plano'}
-                        </p>
-                      </div>
-                      {userId && (
-                        <BotaoAtivarImovel
-                          imovel={imovel}
-                          onActivated={recarregarDadosUsuario}
-                        />
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+            {renderPlano()}
             <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
               <h2 className="text-lg font-bold text-slate-900">Como funciona a cobrança</h2>
               <div className="mt-4 grid gap-4 text-sm leading-6 text-slate-600 sm:grid-cols-2">

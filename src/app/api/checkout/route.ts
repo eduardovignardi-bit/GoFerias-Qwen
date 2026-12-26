@@ -1,12 +1,6 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { randomUUID } from 'node:crypto';
 import { createAuthenticatedSupabaseClient } from '@/lib/supabase';
 import { PROPERTY_MONTHLY_PRICE } from '@/lib/billing';
-
-const ADMIN_EMAIL =
-  (process.env.ADMIN_EMAIL || process.env.NEXT_PUBLIC_ADMIN_EMAIL || '').trim().toLowerCase() ||
-  'eduardovignardi@gmail.com';
 
 type MercadoPagoError = {
   message?: string;
@@ -82,9 +76,6 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-    if (body?.confirmouTroca !== true) {
-      return NextResponse.json({ error: 'Confirme a troca para o Plano Mensal.' }, { status: 400 });
-    }
 
     const accessToken = process.env.MP_ACCESS_TOKEN?.trim();
     if (!accessToken) {
@@ -94,8 +85,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const supabaseUsuario = createAuthenticatedSupabaseClient(token);
-    const { data: { user }, error: erroSessao } = await supabaseUsuario.auth.getUser(token);
+    const supabase = createAuthenticatedSupabaseClient(token);
+    const { data: { user }, error: erroSessao } = await supabase.auth.getUser(token);
     if (erroSessao || !user) {
       return NextResponse.json({ error: 'Sessão inválida. Entre novamente.' }, { status: 401 });
     }
@@ -103,65 +94,27 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Sua conta precisa ter um e-mail para assinar o plano.' }, { status: 400 });
     }
 
-    const serviceRoleKey =
-      process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
-    if (!serviceRoleKey) {
-      return NextResponse.json({ error: 'Serviço de planos indisponível no servidor.' }, { status: 503 });
-    }
-
-    const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey);
-    const administrador = user.email?.trim().toLowerCase() === ADMIN_EMAIL;
-    const { data: imovel, error: erroImovel } = await supabaseAdmin
+    const { data: imovel, error: erroImovel } = await supabase
       .from('properties')
-      .select('id, title, owner_id, is_active, is_paid_slot, plan_type, pending_plan_token')
+      .select('id, title, owner_id, is_active, plan_type')
       .eq('id', propertyId)
+      .eq('owner_id', user.id)
       .maybeSingle();
 
     if (erroImovel) throw new Error(`Não foi possível verificar o imóvel: ${erroImovel.message}`);
-    if (!imovel || (!administrador && imovel.owner_id !== user.id)) {
+    if (!imovel) {
       return NextResponse.json({ error: 'Imóvel não encontrado ou sem permissão para ativá-lo.' }, { status: 404 });
     }
-    if (imovel.pending_plan_token) {
-      return NextResponse.json({ error: 'Já existe uma troca de plano aguardando pagamento.' }, { status: 409 });
+    if (imovel.is_active) {
+      return NextResponse.json({ error: 'Este imóvel já está ativo.' }, { status: 409 });
     }
-    const planoAtual =
-      imovel.plan_type === 'commission_5'
-        ? 'commission_5'
-        : imovel.plan_type === 'monthly_fixed' || imovel.is_paid_slot
-          ? 'monthly_fixed'
-          : imovel.plan_type || 'free';
-    if (planoAtual === 'monthly_fixed') {
-      return NextResponse.json({ error: 'Este imóvel já está no Plano Mensal.' }, { status: 409 });
-    }
-
-    const pendingPlanToken = randomUUID();
-    const { data: planoPendente, error: erroPlanoPendente } = await supabaseAdmin
-      .from('properties')
-      .update({ pending_plan_token: pendingPlanToken, pending_subscription_id: null })
-      .eq('id', propertyId)
-      .is('pending_plan_token', null)
-      .select('id')
-      .maybeSingle();
-    if (erroPlanoPendente) throw new Error(`Não foi possível registrar a troca pendente: ${erroPlanoPendente.message}`);
-    if (!planoPendente) {
-      return NextResponse.json({ error: 'O plano deste imóvel acabou de ser alterado. Atualize a página.' }, { status: 409 });
-    }
-
-    const limparTrocaPendente = async () => {
-      const { error } = await supabaseAdmin
-        .from('properties')
-        .update({ pending_plan_token: null, pending_subscription_id: null })
-        .eq('id', propertyId)
-        .eq('pending_plan_token', pendingPlanToken);
-      if (error) throw new Error(`Não foi possível limpar a troca pendente: ${error.message}`);
-    };
 
     const urlBase = (
       process.env.NEXT_PUBLIC_SITE_URL?.trim() || new URL(request.url).origin
     ).replace(/\/$/, '');
     const assinatura = {
       reason: `Plano mensal GoFérias - ${String(imovel.title || 'imóvel').slice(0, 100)}`,
-      external_reference: pendingPlanToken,
+      external_reference: propertyId,
       payer_email: user.email,
       back_url: `${urlBase}/anfitriao?pagamento=retorno`,
       notification_url: `${urlBase}/api/webhook/mercadopago`,
@@ -173,78 +126,45 @@ export async function POST(request: Request) {
       },
     };
 
-    let respostaMp: Response;
-    try {
-      respostaMp = await fetch('https://api.mercadopago.com/preapproval', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify(assinatura),
-      });
-    } catch (error) {
-      await limparTrocaPendente();
-      throw error;
-    }
+    const respostaMp = await fetch('https://api.mercadopago.com/preapproval', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify(assinatura),
+    });
     const textoMp = await respostaMp.text();
     const dadosMp = parsearRespostaMercadoPago(textoMp);
 
-    if (!respostaMp.ok || !dadosMp?.id || !dadosMp.init_point) {
+    if (!respostaMp.ok || !dadosMp?.init_point) {
       const mensagem = mensagemErroMercadoPago(dadosMp, textoMp);
-      await limparTrocaPendente();
       console.error('Erro Mercado Pago ao criar assinatura:', mensagem);
       return NextResponse.json({ error: mensagem }, { status: 502 });
     }
 
-    const pausarAssinatura = async () => {
-      try {
-        const resposta = await fetch(
-          `https://api.mercadopago.com/preapproval/${encodeURIComponent(dadosMp.id!)}`,
-          {
-            method: 'PUT',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${accessToken}`,
-            },
-            body: JSON.stringify({ status: 'paused' }),
-          }
-        );
-        if (!resposta.ok) {
-          console.error('Não foi possível pausar a assinatura sem troca pendente:', resposta.status);
-        }
-      } catch (error) {
-        console.error('Não foi possível pausar a assinatura sem troca pendente:', error);
-      }
-    };
-
-    const { data: planoSalvo, error: erroPlano } = await supabaseAdmin
+    const { data: planoSalvo, error: erroPlano } = await supabase
       .from('properties')
-      .update({ pending_subscription_id: dadosMp.id })
+      .update({ plan_type: 'monthly_fixed', is_paid_slot: true })
       .eq('id', propertyId)
-      .eq('pending_plan_token', pendingPlanToken)
+      .eq('owner_id', user.id)
       .select('id')
       .maybeSingle();
-    if (erroPlano) {
+    if (erroPlano || !planoSalvo) {
       console.error('Não foi possível gravar o plano mensal do imóvel:', erroPlano);
-      await pausarAssinatura();
-      await limparTrocaPendente();
-      throw new Error(
-        `Assinatura criada, mas a troca pendente não foi salva no imóvel: ${erroPlano.message}`
-      );
-    }
-
-    if (!planoSalvo) {
-      const { data: estadoAtual, error: erroEstado } = await supabaseAdmin
-        .from('properties')
-        .select('plan_type')
-        .eq('id', propertyId)
-        .maybeSingle();
-      if (erroEstado || estadoAtual?.plan_type !== 'monthly_fixed') {
-        await pausarAssinatura();
-        await limparTrocaPendente();
-        throw new Error('A troca pendente foi encerrada antes de associar a assinatura. Tente novamente.');
+      if (dadosMp.id) {
+        await fetch(`https://api.mercadopago.com/preapproval/${encodeURIComponent(dadosMp.id)}`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({ status: 'paused' }),
+        }).catch((erro: unknown) => console.error('Não foi possível pausar a assinatura sem plano salvo:', erro));
       }
+      throw new Error(
+        `Assinatura criada, mas o plano não foi salvo no imóvel: ${erroPlano?.message || 'atualização sem registro retornado.'}`
+      );
     }
 
     const checkoutUrl =
