@@ -90,6 +90,10 @@ function coordenadasValidas(lat: unknown, lon: unknown): Coordenadas | null {
   return { lat: latitude, lon: longitude };
 }
 
+function plural(quantidade: number, singular: string, pluralTexto: string): string {
+  return `${quantidade} ${quantidade === 1 ? singular : pluralTexto}`;
+}
+
 export default function ConteudoImovel({
   imovelId,
   buscaInicial,
@@ -178,11 +182,7 @@ export default function ConteudoImovel({
     });
 
     if (!imovel.city?.trim()) {
-      const buscaAlternativa = [
-        imovel.neighborhood,
-        imovel.state,
-        'Brasil',
-      ]
+      const buscaAlternativa = [imovel.neighborhood, imovel.state, 'Brasil']
         .map((parte) => parte?.trim())
         .filter(Boolean)
         .join(', ');
@@ -216,7 +216,7 @@ export default function ConteudoImovel({
           setResultadoMapa({
             imovelId: imovel.id,
             coordenadas: null,
-            erro: 'Não foi possível localizar este endereço no mapa.',
+            erro: 'Não foi possível localizar este imóvel no mapa.',
           });
         }
       }
@@ -361,6 +361,8 @@ export default function ConteudoImovel({
     avaliacoes.length > 0
       ? avaliacoes.reduce((total, avaliacao) => total + Number(avaliacao.rating), 0) / avaliacoes.length
       : 0;
+  const titulo = limparContagemCamasDoTitulo(limparTituloImovel(imovel.title)) || 'Imóvel para temporada';
+  const localizacao = [imovel.neighborhood, imovel.city, imovel.state].filter(Boolean).join(', ');
 
   const resultadoMapaAtual =
     resultadoMapa?.imovelId === imovel.id ? resultadoMapa : null;
@@ -385,24 +387,24 @@ export default function ConteudoImovel({
     <div className="min-h-screen bg-white font-sans text-[#222222]">
       <header className="sticky top-0 z-40 border-b border-gray-200 bg-white">
         <div className="mx-auto flex h-20 max-w-6xl items-center justify-between px-6">
-          <Link href="/marketplace" aria-label="Voltar ao marketplace">
+          <Link href="/" aria-label="Ir para a página inicial da GoFérias">
             <LogoGoFerias />
           </Link>
-          <Link href="/marketplace" className="text-sm font-semibold text-gray-700 hover:underline">
-            ← Voltar para acomodações
-          </Link>
+          <nav className="flex items-center gap-5 text-sm font-semibold text-gray-700">
+            <Link href="/marketplace" className="hover:underline">
+              Acomodações
+            </Link>
+            <Link href="/anunciar" className="hidden hover:underline sm:inline">
+              Anuncie seu imóvel
+            </Link>
+          </nav>
         </div>
       </header>
 
       <main className="mx-auto max-w-6xl px-6 py-8">
-        <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">
-          {limparContagemCamasDoTitulo(limparTituloImovel(imovel.title)) || 'Detalhes do imóvel'}
-          {typeof imovel.beds === 'number' && Number.isFinite(imovel.beds) && ` · ${imovel.beds} cama(s)`}
-        </h1>
-        <p className="mb-6 mt-1 text-sm font-medium text-gray-600 underline">
-          {imovel.neighborhood ? `${imovel.neighborhood}, ` : ''}
-          {imovel.city}
-        </p>
+        <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">{titulo}</h1>
+        <p className="mb-5 mt-1.5 text-sm font-medium text-gray-600">{localizacao}</p>
+
         <div className="mb-6 flex flex-wrap items-center gap-2">
           {anfitriaoVerificado && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
@@ -411,22 +413,23 @@ export default function ConteudoImovel({
             </span>
           )}
           {imovel.instant_book === true && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
-              <span aria-hidden="true">⚡</span>
-              Reserva Instantânea
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-800">
+              Reserva imediata
             </span>
           )}
           {!carregandoAvaliacoes && !erroAvaliacoes && avaliacoes.length > 0 ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800">
               <span className="text-amber-500" aria-hidden="true">★</span>
-              {mediaAvaliacoes.toFixed(1).replace('.', ',')} · {avaliacoes.length}{' '}
-              {avaliacoes.length === 1 ? 'avaliação' : 'avaliações'}
+              {mediaAvaliacoes.toFixed(1).replace('.', ',')} · {plural(avaliacoes.length, 'avaliação', 'avaliações')}
             </span>
           ) : !carregandoAvaliacoes && !erroAvaliacoes ? (
             <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-600">
-              Novo no GoFérias · Reserva protegida
+              Novo na GoFérias · ainda sem avaliações
             </span>
           ) : null}
+          <span className="inline-flex items-center rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-cyan-900">
+            Zero taxa para o hóspede
+          </span>
         </div>
 
         {fotos.length > 0 && (
@@ -464,9 +467,13 @@ export default function ConteudoImovel({
             <section className="border-b border-gray-200 pb-6">
               <h2 className="text-xl font-semibold text-gray-900">Espaço inteiro</h2>
               <p className="mt-1.5 text-sm font-medium text-gray-700">
-                {imovel.guests || 2} hóspede(s) · {imovel.bedrooms || 1} quarto(s) ·{' '}
-                {typeof imovel.beds === 'number' && Number.isFinite(imovel.beds) ? `${imovel.beds} cama(s) · ` : ''}
-                {imovel.bathrooms || 1} banheiro(s)
+                {plural(imovel.guests || 2, 'hóspede', 'hóspedes')} ·{' '}
+                {plural(imovel.bedrooms || 1, 'quarto', 'quartos')}
+                {typeof imovel.beds === 'number' && Number.isFinite(imovel.beds)
+                  ? ` · ${plural(imovel.beds, 'cama', 'camas')}`
+                  : ''}
+                {' · '}
+                {plural(imovel.bathrooms || 1, 'banheiro', 'banheiros')}
               </p>
             </section>
 
@@ -476,27 +483,58 @@ export default function ConteudoImovel({
               );
               return (
                 <>
-                  <section className="border-b border-gray-200 pb-8">
-                    <h2 className="mb-3 text-lg font-semibold">Sobre este espaço</h2>
-                    <p className="whitespace-pre-line text-[15px] leading-relaxed text-gray-700">
-                      {textoLimpo}
-                    </p>
-                  </section>
-
+                  {textoLimpo && (
+                    <section className="border-b border-gray-200 pb-8">
+                      <h2 className="mb-3 text-lg font-semibold">Sobre este espaço</h2>
+                      <p className="whitespace-pre-line text-[15px] leading-relaxed text-gray-700">
+                        {textoLimpo}
+                      </p>
+                    </section>
+                  )}
                   <ComodidadesImovel comodidadesAtivas={comodidadesAtivas} />
                 </>
               );
             })()}
 
+            <section className="border-t border-gray-200 pt-8">
+              <h2 className="mb-4 text-lg font-semibold">Regras e reserva</h2>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="rounded-2xl border border-slate-200 p-4">
+                  <h3 className="text-sm font-bold text-slate-900">Check-in e check-out</h3>
+                  <p className="mt-1 text-sm leading-6 text-slate-600">
+                    Horários combinados diretamente com o anfitrião após a confirmação da reserva.
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-slate-200 p-4">
+                  <h3 className="text-sm font-bold text-slate-900">Pagamento</h3>
+                  <p className="mt-1 text-sm leading-6 text-slate-600">
+                    Diárias e taxa de limpeza detalhadas antes da confirmação, sem taxa de serviço para o hóspede.
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-slate-200 p-4">
+                  <h3 className="text-sm font-bold text-slate-900">Cancelamento</h3>
+                  <p className="mt-1 text-sm leading-6 text-slate-600">
+                    Condições de cancelamento apresentadas antes da confirmação e registradas na reserva.
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-slate-200 p-4">
+                  <h3 className="text-sm font-bold text-slate-900">Endereço exato</h3>
+                  <p className="mt-1 text-sm leading-6 text-slate-600">
+                    Por segurança, o endereço completo é compartilhado após a confirmação da reserva.
+                  </p>
+                </div>
+              </div>
+            </section>
+
             <section>
               <h2 className="mb-1 text-lg font-semibold">Onde você estará</h2>
-              <p className="mb-4 text-sm text-gray-600">
-                {[imovel.neighborhood, imovel.city].filter(Boolean).join(', ')}
-              </p>
+              <p className="mb-4 text-sm text-gray-600">{localizacao} · localização aproximada</p>
               {enderecoPrivado && (
-                <p className="mb-4 text-sm text-gray-600">
-                  Endereço completo: {[enderecoPrivado.street, enderecoPrivado.street_number, enderecoPrivado.cep]
-                    .filter(Boolean).join(', ')}
+                <p className="mb-4 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+                  Endereço completo, visível só para você:{' '}
+                  {[enderecoPrivado.street, enderecoPrivado.street_number, enderecoPrivado.cep]
+                    .filter(Boolean)
+                    .join(', ')}
                 </p>
               )}
               <div className="h-80 overflow-hidden rounded-2xl border border-gray-200 bg-gray-100">
@@ -511,18 +549,29 @@ export default function ConteudoImovel({
                   <p className="flex h-full items-center justify-center px-6 text-center text-sm text-gray-600" role="status">
                     {resultadoMapaAtual?.erro ||
                       (temEnderecoMapa
-                        ? 'Localizando o endereço do imóvel...'
-                        : 'Endereço do imóvel não informado.')}
+                        ? 'Localizando o imóvel no mapa...'
+                        : 'Localização do imóvel não informada.')}
                   </p>
                 )}
               </div>
             </section>
 
-            {avaliacoes.length > 0 && (
-              <section aria-labelledby="avaliacoes-titulo" className="border-t border-gray-200 pt-8">
-                <h2 id="avaliacoes-titulo" className="mb-5 text-lg font-semibold">
-                  Avaliações de quem já se hospedou
-                </h2>
+            <section aria-labelledby="avaliacoes-titulo" className="border-t border-gray-200 pt-8">
+              <h2 id="avaliacoes-titulo" className="mb-5 text-lg font-semibold">
+                Avaliações
+              </h2>
+              {carregandoAvaliacoes ? (
+                <p className="text-sm text-slate-600">Carregando avaliações...</p>
+              ) : erroAvaliacoes ? (
+                <p className="text-sm text-slate-600">Não foi possível carregar as avaliações agora.</p>
+              ) : avaliacoes.length === 0 ? (
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
+                  <p className="text-sm font-semibold text-slate-900">Ainda sem avaliações</p>
+                  <p className="mt-1 text-sm leading-6 text-slate-600">
+                    Este imóvel é novo na GoFérias. As avaliações de hóspedes aparecerão aqui após as primeiras estadias.
+                  </p>
+                </div>
+              ) : (
                 <div className="grid gap-4 sm:grid-cols-2">
                   {avaliacoes.map((avaliacao) => (
                     <article key={avaliacao.id} className="rounded-2xl border border-slate-200 bg-white p-5">
@@ -545,8 +594,18 @@ export default function ConteudoImovel({
                     </article>
                   ))}
                 </div>
-              </section>
-            )}
+              )}
+            </section>
+
+            <div className="border-t border-slate-200 pt-4 text-xs text-slate-500">
+              Você é o proprietário deste imóvel?{' '}
+              <a
+                href={`mailto:contato@goferias.com.br?subject=${encodeURIComponent(`Reivindicar anúncio: ${titulo}`)}&body=${encodeURIComponent(`Olá! Sou o proprietário do imóvel "${titulo}" (ID: ${imovel.id}) e gostaria de assumir o gerenciamento gratuito na GoFérias.`)}`}
+                className="font-semibold text-[#155E75] underline hover:text-[#104b5e]"
+              >
+                Reivindique este anúncio gratuitamente
+              </a>
+            </div>
           </div>
 
           <div>
@@ -567,11 +626,17 @@ export default function ConteudoImovel({
                   className="h-14 w-14 rounded-full object-cover"
                 />
                 <div>
-                  <p className="text-xs text-gray-500">Anfitrião verificado</p>
+                  <p className="text-xs text-gray-500">Anfitrião com identidade verificada</p>
                   <p className="font-semibold text-gray-900">{anfitriaoVerificado.nome}</p>
                 </div>
               </section>
             )}
+            <section className="mt-5 rounded-2xl border border-cyan-100 bg-cyan-50 p-4">
+              <h2 className="text-sm font-bold text-cyan-950">Reserva direta</h2>
+              <p className="mt-1 text-sm leading-6 text-cyan-900">
+                Você fala direto com o anfitrião e não paga taxa de serviço para a GoFérias.
+              </p>
+            </section>
           </div>
         </div>
       </main>
@@ -604,15 +669,4 @@ export default function ConteudoImovel({
       )}
     </div>
   );
-     <div className="mt-8 border-t border-slate-200 pt-4 text-xs text-slate-500">
-     Você é o proprietário deste imóvel?{' '}
-     <a
-           href={`mailto:contato@goferias.com.br?subject=${encodeURIComponent(`Reivindicar anúncio: ${imovel?.title ?? ''}`)}&body=${encodeURIComponent(`Olá! Sou o proprietário do imóvel "${imovel?.title ?? ''}" (ID: ${imovel?.id ?? ''}) e gostaria de assumir o gerenciamento gratuito no GoFérias.`)}`}
-
-       className="font-semibold text-[#155E75] underline hover:text-[#104b5e]"
-  >
-       Reivindique este anúncio gratuitamente
-     </a>
-   </div>
-
 }
