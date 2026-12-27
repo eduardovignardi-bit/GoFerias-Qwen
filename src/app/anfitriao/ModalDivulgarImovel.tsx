@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { limparContagemCamasDoTitulo, limparTituloImovel } from '@/lib/property-title';
+import GeradorVideoDivulgacao from './GeradorVideoDivulgacao';
 
 type ImovelDivulgacao = {
   id: string;
@@ -35,7 +36,7 @@ export default function ModalDivulgarImovel({
       setFeedback(`${item} copiado.`);
     } catch (error) {
       console.error(`Erro ao copiar ${item.toLowerCase()}:`, error);
-      setFeedback(`Não foi possível copiar automaticamente. Selecione o texto e copie manualmente.`);
+      setFeedback('Não foi possível copiar automaticamente. Selecione o texto e copie manualmente.');
     }
   };
 
@@ -98,6 +99,13 @@ export default function ModalDivulgarImovel({
             Abrir landing
           </a>
         </div>
+
+        <GeradorVideoDivulgacao
+          imovelId={imovel.id}
+          titulo={titulo}
+          cidade={cidade}
+          diariaFormatada={diariaFormatada}
+        />
 
         <label className="mt-6 block text-sm font-semibold text-slate-800">
           Legenda pronta
