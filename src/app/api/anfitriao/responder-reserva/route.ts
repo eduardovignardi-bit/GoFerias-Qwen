@@ -32,7 +32,7 @@ export async function POST(request: Request) {
 
     const { data: reserva, error: erroReserva } = await supabaseDados
       .from('bookings')
-      .select('id, property_id, status')
+      .select('id, property_id, status, check_in')
       .eq('id', reservaId)
       .maybeSingle();
 
@@ -51,6 +51,25 @@ export async function POST(request: Request) {
     if (!imovel || imovel.owner_id !== user.id) {
       return NextResponse.json({ error: 'Você não tem permissão para alterar esta reserva.' }, { status: 403 });
     }
+    if (String(reserva.status || '').toLowerCase() !== 'pending') {
+  return NextResponse.json(
+    { error: 'Esta solicitação já foi decidida e não pode ser alterada.' },
+    { status: 409 }
+  );
+}
+
+if (decisao === 'approved') {
+  const hoje = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+  }).format(new Date());
+  const checkIn = String(reserva.check_in || '').slice(0, 10);
+  if (!checkIn || checkIn < hoje) {
+    return NextResponse.json(
+      { error: 'Esta solicitação venceu: a data de check-in já passou.' },
+      { status: 409 }
+    );
+  }
+}
 
     const { data: reservaAtualizada, error: erroUpdate } = await supabaseDados
       .from('bookings')
