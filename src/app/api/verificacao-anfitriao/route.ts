@@ -17,6 +17,29 @@ function caminhoValido(valor: unknown, userId: string, extensoes: string[]): val
     extensoes.includes(partes[1].split('.').pop()?.toLowerCase() || '');
 }
 
+function chaveServicoValida(chave: string | undefined): chave is string {
+  if (!chave) return false;
+  if (chave.startsWith('sb_secret_')) return true;
+  const partes = chave.split('.');
+  if (partes.length !== 3) return false;
+  try {
+    const payload = JSON.parse(
+      Buffer.from(partes[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')
+    ) as { role?: unknown };
+    return payload.role === 'service_role';
+  } catch {
+    return false;
+  }
+}
+
+function obterClienteDados(token: string) {
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
+  if (chaveServicoValida(serviceRoleKey)) {
+    return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey);
+  }
+  return createAuthenticatedSupabaseClient(token);
+}
+
 export async function GET(request: Request) {
   const token = obterToken(request);
   if (!token) return NextResponse.json({ error: 'Sessão inválida.' }, { status: 401 });
@@ -24,10 +47,8 @@ export async function GET(request: Request) {
   const { data: { user }, error: erroUsuario } = await supabaseUsuario.auth.getUser(token);
   if (erroUsuario || !user) return NextResponse.json({ error: 'Sessão inválida.' }, { status: 401 });
 
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
-  if (!serviceRoleKey) return NextResponse.json({ error: 'Serviço de verificação indisponível.' }, { status: 503 });
-  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey);
-  const { data, error } = await admin.from('host_verifications')
+  const dados = obterClienteDados(token);
+  const { data, error } = await dados.from('host_verifications')
     .select('status, host_name')
     .eq('user_id', user.id)
     .maybeSingle();
@@ -71,20 +92,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Os arquivos enviados não são válidos.' }, { status: 400 });
     }
 
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
-    if (!serviceRoleKey) {
-      return NextResponse.json({ error: 'A verificação não está disponível no momento.' }, { status: 503 });
-    }
-    const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey);
+    const dados = obterClienteDados(token);
     const [fotoExistente, documentoExistente] = await Promise.all([
-      admin.storage.from(BUCKET).createSignedUrl(body.foto, 1),
-      admin.storage.from(BUCKET).createSignedUrl(body.documento, 1),
+      dados.storage.from(BUCKET).createSignedUrl(body.foto, 1),
+      dados.storage.from(BUCKET).createSignedUrl(body.documento, 1),
     ]);
     if (fotoExistente.error || documentoExistente.error) {
       return NextResponse.json({ error: 'Não foi possível confirmar os arquivos enviados.' }, { status: 400 });
     }
 
-    const { error } = await admin.from('host_verifications').upsert({
+    const { error } = await dados.from('host_verifications').upsert({
       user_id: user.id,
       host_name: nome,
       photo_path: body.foto,
