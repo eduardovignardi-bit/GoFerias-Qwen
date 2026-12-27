@@ -20,10 +20,8 @@ export async function POST(request: Request) {
     if (authError || !user) {
       return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
     }
+    const supabaseDados = supabaseUser;
 
-    const supabaseDados = serviceRoleKey
-      ? createClient(supabaseUrl, serviceRoleKey)
-      : supabaseUser;
     const body = await request.json();
     const reservaId = typeof body?.reservaId === 'string' ? body.reservaId.trim() : '';
     const decisao = body?.decisao === 'approved' ? 'approved' : body?.decisao === 'cancelled' ? 'cancelled' : '';
