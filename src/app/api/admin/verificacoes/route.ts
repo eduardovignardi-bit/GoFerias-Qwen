@@ -7,6 +7,19 @@ const ADMIN_EMAIL =
   (process.env.ADMIN_EMAIL || process.env.NEXT_PUBLIC_ADMIN_EMAIL || '').trim().toLowerCase() ||
   'eduardovignardi@gmail.com';
 
+function chaveServicoValida(chave: string | undefined): chave is string {
+  if (!chave) return false;
+  if (chave.startsWith('sb_secret_')) return true;
+  const partes = chave.split('.');
+  if (partes.length !== 3) return false;
+  try {
+    const payload = JSON.parse(Buffer.from(partes[1], 'base64url').toString('utf8'));
+    return payload?.role === 'service_role';
+  } catch {
+    return false;
+  }
+}
+
 async function obterAdmin(request: Request) {
   const token = /^Bearer\s+(.+)$/i.exec(request.headers.get('Authorization') || '')?.[1]?.trim();
   if (!token) return { response: NextResponse.json({ error: 'Entre com uma conta administradora.' }, { status: 401 }) };
@@ -18,8 +31,10 @@ async function obterAdmin(request: Request) {
   }
 
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
-  if (!serviceRoleKey) return { response: NextResponse.json({ error: 'Serviço de dados indisponível.' }, { status: 503 }) };
-  return { admin: createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey) };
+  const admin = chaveServicoValida(serviceRoleKey)
+    ? createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey)
+    : supabase;
+  return { admin };
 }
 
 export async function GET(request: Request) {
