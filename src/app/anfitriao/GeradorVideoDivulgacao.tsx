@@ -14,13 +14,24 @@ const LARGURA = 1080;
 const ALTURA = 1920;
 const DURACAO_TOTAL_MS = 15000;
 const MAX_FOTOS = 5;
+const TIMEOUT_FOTO_MS = 6000;
 
 function carregarImagem(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const imagem = new Image();
+    const temporizador = window.setTimeout(() => {
+      imagem.src = '';
+      reject(new Error('Uma foto demorou demais para carregar.'));
+    }, TIMEOUT_FOTO_MS);
     imagem.crossOrigin = 'anonymous';
-    imagem.onload = () => resolve(imagem);
-    imagem.onerror = () => reject(new Error('Não foi possível carregar uma foto do imóvel.'));
+    imagem.onload = () => {
+      window.clearTimeout(temporizador);
+      resolve(imagem);
+    };
+    imagem.onerror = () => {
+      window.clearTimeout(temporizador);
+      reject(new Error('Não foi possível carregar uma foto do imóvel.'));
+    };
     imagem.src = url;
   });
 }
@@ -150,6 +161,7 @@ export default function GeradorVideoDivulgacao({ imovelId, titulo, cidade, diari
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [gerando, setGerando] = useState(false);
   const [progresso, setProgresso] = useState(0);
+  const [status, setStatus] = useState('');
   const [erro, setErro] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
   const [nomeArquivo, setNomeArquivo] = useState('goferias-imovel-15s.webm');
@@ -158,6 +170,7 @@ export default function GeradorVideoDivulgacao({ imovelId, titulo, cidade, diari
     setErro('');
     setVideoUrl('');
     setProgresso(0);
+    setStatus('Buscando as fotos do imóvel...');
     setGerando(true);
     try {
       const { data, error } = await supabase
@@ -176,7 +189,14 @@ export default function GeradorVideoDivulgacao({ imovelId, titulo, cidade, diari
       if (urls.length === 0) throw new Error('Este imóvel ainda não tem fotos para gerar o vídeo.');
 
       const selecionadas = urls.slice(0, MAX_FOTOS);
-      const imagens = await Promise.all(selecionadas.map(carregarImagem));
+      setStatus(`Carregando ${selecionadas.length} foto(s)...`);
+      const resultados = await Promise.allSettled(selecionadas.map(carregarImagem));
+      const imagens = resultados
+        .filter((item): item is PromiseFulfilledResult<HTMLImageElement> => item.status === 'fulfilled')
+        .map((item) => item.value);
+      if (imagens.length === 0) {
+        throw new Error('Não foi possível carregar as fotos do imóvel. Verifique sua conexão e tente de novo.');
+      }
       const local = [data?.neighborhood, data?.city, data?.state].filter(Boolean).join(', ') || cidade;
 
       const canvas = canvasRef.current;
@@ -207,30 +227,32 @@ export default function GeradorVideoDivulgacao({ imovelId, titulo, cidade, diari
         gravador.onerror = () => reject(new Error('Falha ao gerar o vídeo.'));
       });
 
+      setStatus('Gerando o vídeo de 15 segundos...');
       desenharQuadro(ctx, imagens, 0, titulo, local, diariaFormatada);
       gravador.start(250);
       const inicio = performance.now();
 
       await new Promise<void>((resolve) => {
-        const passo = (agora: number) => {
-          const tempo = agora - inicio;
+        const intervalo = window.setInterval(() => {
+          const tempo = performance.now() - inicio;
           desenharQuadro(ctx, imagens, Math.min(tempo, DURACAO_TOTAL_MS), titulo, local, diariaFormatada);
           setProgresso(Math.min(100, Math.round((tempo / DURACAO_TOTAL_MS) * 100)));
-          if (tempo < DURACAO_TOTAL_MS) {
-            requestAnimationFrame(passo);
-          } else {
+          if (tempo >= DURACAO_TOTAL_MS) {
+            window.clearInterval(intervalo);
             resolve();
           }
-        };
-        requestAnimationFrame(passo);
+        }, 33);
       });
 
       gravador.stop();
       const blob = await concluido;
+      if (blob.size === 0) throw new Error('O vídeo saiu vazio. Tente de novo.');
       setVideoUrl(URL.createObjectURL(blob));
       setProgresso(100);
+      setStatus('Vídeo pronto.');
     } catch (falha) {
       setErro(falha instanceof Error ? falha.message : 'Falha ao gerar o vídeo.');
+      setStatus('');
     } finally {
       setGerando(false);
     }
@@ -256,6 +278,7 @@ export default function GeradorVideoDivulgacao({ imovelId, titulo, cidade, diari
           <div className="h-full bg-[#E87722] transition-all" style={{ width: `${progresso}%` }} />
         </div>
       )}
+      {status && <p className="mt-2 text-sm font-semibold text-slate-700">{status}</p>}
       {erro && <p role="alert" className="mt-3 text-sm font-semibold text-rose-700">{erro}</p>}
       {videoUrl && (
         <div className="mt-4">
