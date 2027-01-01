@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { calcularDiariasPorPeriodo, type TarifaSazonal } from '@/lib/pricing';
+import { formatarMoeda } from '@/lib/currency';
 import { formatarPlural } from '@/lib/plural';
 import ModalAutenticacao from '@/components/ModalAutenticacao';
 
@@ -251,8 +252,6 @@ export default function WidgetReserva({
   const diariaExibida = calculoDiarias && noites > 0
     ? (subtotal + limpeza) / noites
     : diaria;
-  const formatarMoeda = (valor: number) =>
-    valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   const mensagemWhatsApp = `Olá! Tenho dúvidas sobre o imóvel "${imovel.title || 'anúncio GoFérias'}"${checkIn && checkOut ? `, para as datas ${formatarDataCurta(checkIn)} a ${formatarDataCurta(checkOut)}` : ', ainda estou escolhendo as datas'}.`;
   const linkWhatsApp = `https://wa.me/${WHATSAPP_SUPORTE}?text=${encodeURIComponent(mensagemWhatsApp)}`;
 

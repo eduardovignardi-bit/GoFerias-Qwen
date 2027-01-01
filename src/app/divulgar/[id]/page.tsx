@@ -1,6 +1,7 @@
 import { cache } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
+import { formatarMoeda } from '@/lib/currency';
 import { supabase } from '@/lib/supabase';
 import { limparContagemCamasDoTitulo, limparMarcadoresAvaliacao, limparTituloImovel } from '@/lib/property-title';
 import { extrairComodidadesDaDescricao } from '@/lib/property-description';
@@ -63,7 +64,7 @@ function destino(imovel: ImovelDivulgacao): string {
 function formatarDiaria(valor: number | string | null): string {
   const diaria = Number(valor);
   return Number.isFinite(diaria) && diaria > 0
-    ? diaria.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+    ? formatarMoeda(diaria)
     : 'Consulte valores';
 }
 
@@ -125,7 +126,7 @@ export async function generateMetadata({ params }: PropriedadesPagina): Promise<
   const nome = tituloLimpo(imovel);
   const cidade = destino(imovel);
   const diaria = formatarDiaria(imovel.price_per_night);
-  const title = `${nome} em ${cidade} | ${diaria} por diária | GoFérias`;
+  const title = `${nome} em ${cidade} | GoFérias`;
   const description = `Conheça ${nome} em ${cidade}. ${diaria} por diária, reserva direta com o anfitrião e zero taxa para o hóspede.`;
   const foto = obterFotos(imovel)[0];
   const url = `${DOMINIO}/divulgar/${encodeURIComponent(id)}`;

@@ -16,7 +16,7 @@ const CONTEUDO_INSTITUCIONAL = {
   termos: {
     titulo: 'Termos de Uso',
     introducao:
-      'O GoFérias conecta viajantes e anfitriões para facilitar a busca e a solicitação de reservas de temporada no Brasil.',
+      'O GoFérias conecta viajantes e anfitriões para facilitar a busca e a solicitação de reservas de temporada na Grande Florianópolis e região.',
     secoes: [
       {
         titulo: '1. Papel da plataforma',

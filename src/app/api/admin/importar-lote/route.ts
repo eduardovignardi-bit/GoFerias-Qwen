@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { removerFotosImportadas, salvarFotosImportadas } from '@/lib/server/property-images';
 import { limparTituloImovel } from '@/lib/property-title';
 
 const ADMIN_EMAIL =
@@ -98,6 +99,7 @@ export async function POST(request: Request) {
             .slice(0, 120)
         ) || 'Imóvel Importado';
 
+        const fotosImportadas = await salvarFotosImportadas(imagem ? [imagem] : [], user.id);
         const { data: inserido, error: insertError } = await supabase
           .from('properties')
           .insert({
@@ -113,14 +115,15 @@ export async function POST(request: Request) {
             bedrooms: 2,
             beds: 2,
             bathrooms: 1,
-            image_url: imagem || '',
-            images: imagem ? [imagem] : [],
+            image_url: fotosImportadas[0]?.url || '',
+            images: fotosImportadas.map((foto) => foto.url),
             is_active: true,
           })
           .select('id, title')
           .single();
 
         if (insertError) {
+          await removerFotosImportadas(fotosImportadas.map((foto) => foto.path));
           resultados.push({ url: urlLimpa, status: 'erro', motivo: insertError.message });
         } else {
           resultados.push({ url: urlLimpa, status: 'sucesso', id: inserido.id, titulo: inserido.title });

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { formatarMoeda } from '@/lib/currency';
 import { supabase } from '@/lib/supabase';
 import { formatarPlural } from '@/lib/plural';
 
@@ -148,9 +149,6 @@ export default function ModalReserva({
   const taxaLimpeza = Number(imovel.cleaning_fee) || 0;
   const subtotalDiarias = noites * diaria;
   const valorTotal = subtotalDiarias + taxaLimpeza;
-  const formatarMoeda = (valor: number) =>
-    valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-
   const confirmarReserva = async () => {
     if (!checkIn || !checkOut || noites <= 0 || disponibilidadeCarregando || erroDisponibilidade) return;
 

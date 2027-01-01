@@ -4,6 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import ComodidadesImovel from '@/app/imovel/[id]/ComodidadesImovel';
 import LogoGoFerias from '@/components/LogoGoFerias';
+import { formatarMoeda } from '@/lib/currency';
 import { extrairComodidadesDaDescricao } from '@/lib/property-description';
 
 type ImovelDivulgacao = {
@@ -25,9 +26,7 @@ type ImovelDivulgacao = {
 function moeda(valor: number | string | null): string {
   if (valor == null || String(valor).trim() === '') return 'Não informada';
   const numero = Number(valor);
-  return Number.isFinite(numero)
-    ? numero.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-    : 'Não informada';
+  return Number.isFinite(numero) ? formatarMoeda(numero) : 'Não informada';
 }
 
 function limparDescricao(valor: string): string {
@@ -44,6 +43,8 @@ export default function ConteudoDivulgarImovel({ imovel }: { imovel: ImovelDivul
   const descricao = extrairComodidadesDaDescricao(imovel.description);
   const textoDescricao = limparDescricao(descricao.textoLimpo);
   const local = [imovel.neighborhood, imovel.city].filter((parte) => parte?.trim()).join(', ');
+  const diaria = Number(imovel.price_per_night) || 0;
+  const limpeza = Number(imovel.cleaning_fee) || 0;
   const metricas = [
     ['Hóspedes', imovel.guests],
     ['Quartos', imovel.bedrooms],
@@ -150,6 +151,13 @@ export default function ConteudoDivulgarImovel({ imovel }: { imovel: ImovelDivul
             <div className="mt-4 border-t border-slate-100 pt-4">
               <p className="text-xs font-medium text-slate-500">Taxa de limpeza</p>
               <p className="mt-1 text-base font-bold text-slate-800">{moeda(imovel.cleaning_fee)}</p>
+            </div>
+            <div className="mt-4 rounded-xl bg-slate-50 p-3 text-sm">
+              <p className="font-semibold text-slate-800">Exemplo para 1 noite</p>
+              <p className="mt-1 leading-6 text-slate-600">
+                {formatarMoeda(diaria)} × 1 noite + {formatarMoeda(limpeza)} taxa de limpeza = {formatarMoeda(diaria + limpeza)}
+              </p>
+              <p className="mt-2 text-xs font-semibold text-emerald-700">zero taxa GoFérias para o hóspede</p>
             </div>
             <Link
               href={`/imovel/${encodeURIComponent(imovel.id)}`}

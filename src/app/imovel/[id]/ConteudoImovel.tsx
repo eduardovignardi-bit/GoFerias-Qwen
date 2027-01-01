@@ -7,6 +7,7 @@ import Image from 'next/image';
 import { supabase } from '@/lib/supabase';
 import LogoGoFerias from '@/components/LogoGoFerias';
 import WidgetReserva from './WidgetReserva';
+import { formatarMoeda } from '@/lib/currency';
 import { limparContagemCamasDoTitulo, limparMarcadoresAvaliacao, limparTituloImovel } from '@/lib/property-title';
 
 type Imovel = {
@@ -363,6 +364,8 @@ export default function ConteudoImovel({
       : 0;
   const titulo = limparContagemCamasDoTitulo(limparTituloImovel(imovel.title)) || 'Imóvel para temporada';
   const localizacao = [imovel.neighborhood, imovel.city, imovel.state].filter(Boolean).join(', ');
+  const diariaExemplo = Number(imovel.price_per_night) || 0;
+  const limpezaExemplo = Number(imovel.cleaning_fee) || 0;
 
   const resultadoMapaAtual =
     resultadoMapa?.imovelId === imovel.id ? resultadoMapa : null;
@@ -609,6 +612,15 @@ export default function ConteudoImovel({
           </div>
 
           <div>
+            {diariaExemplo > 0 && (
+              <section className="mb-5 rounded-2xl border border-cyan-100 bg-cyan-50 p-4">
+                <h2 className="text-sm font-bold text-cyan-950">Exemplo para 1 noite</h2>
+                <p className="mt-1 text-sm leading-6 text-cyan-900">
+                  {formatarMoeda(diariaExemplo)} × 1 noite + {formatarMoeda(limpezaExemplo)} taxa de limpeza = {formatarMoeda(diariaExemplo + limpezaExemplo)}
+                </p>
+                <p className="mt-2 text-xs font-semibold text-cyan-900">zero taxa GoFérias para o hóspede</p>
+              </section>
+            )}
             <WidgetReserva
               imovel={imovel}
               checkInInicial={buscaInicial?.checkIn}

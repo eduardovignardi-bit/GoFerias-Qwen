@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '@/lib/supabase';
+import { formatarMoeda } from '@/lib/currency';
 import { PROPERTY_MONTHLY_PRICE } from '@/lib/billing';
 
 type Props = {
@@ -202,10 +203,11 @@ export default function BotaoAtivarImovel({
 
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
               <article className="flex flex-col rounded-2xl border border-slate-200 p-5">
-                <h3 className="font-bold text-slate-900">Plano Mensal Fixo</h3>
+                <h3 className="font-bold text-slate-900">
+                  Mensal · {formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês por imóvel
+                </h3>
                 <p className="mt-2 text-2xl font-bold text-slate-950">
-                  R$ {PROPERTY_MONTHLY_PRICE.toFixed(2).replace('.', ',')}
-                  <span className="text-sm font-medium text-slate-500">/mês por imóvel</span>
+                  {formatarMoeda(PROPERTY_MONTHLY_PRICE)}
                 </p>
                 <p className="mt-2 flex-1 text-sm leading-6 text-slate-600">
                   0% de comissão por reserva. O plano só ativa após o webhook confirmar o pagamento. Até lá, este imóvel permanece no plano atual ou sem plano.
@@ -221,12 +223,12 @@ export default function BotaoAtivarImovel({
               </article>
 
               <article className="flex flex-col rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5">
-                <h3 className="font-bold text-slate-900">Plano Parceiro</h3>
+                <h3 className="font-bold text-slate-900">Parceiro · 5% por reserva</h3>
                 <p className="mt-2 text-2xl font-bold text-slate-950">
                   5% <span className="text-sm font-medium text-slate-500">por reserva</span>
                 </p>
                 <p className="mt-2 flex-1 text-sm leading-6 text-slate-600">
-                  R$ 0,00 de mensalidade fixa. O imóvel é ativado imediatamente; a comissão de 5% incide somente sobre as diárias. A taxa de limpeza é 100% do anfitrião.
+                  Sem mensalidade fixa. O imóvel é ativado imediatamente; a comissão de 5% incide somente sobre as diárias. A taxa de limpeza é 100% do anfitrião.
                 </p>
                 <button
                   type="button"

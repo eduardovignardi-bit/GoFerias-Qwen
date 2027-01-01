@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createAuthenticatedSupabaseClient } from '@/lib/supabase';
+import { removerFotosImportadas, salvarFotosImportadas } from '@/lib/server/property-images';
 import { limparTituloImovel } from '@/lib/property-title';
 
 const EMAIL_ADMIN =
@@ -403,6 +404,7 @@ export async function POST(request: Request) {
     }
 
     const location = [neighborhood, city, state].filter(Boolean).join(', ');
+    const fotosImportadas = await salvarFotosImportadas(images, admin.user.id);
     const { data: imovel, error } = await admin.supabase
       .from('properties')
       .insert({
@@ -419,14 +421,15 @@ export async function POST(request: Request) {
         bedrooms,
         beds,
         bathrooms,
-        image_url: image,
-        images,
+        image_url: fotosImportadas[0]?.url || '',
+        images: fotosImportadas.map((foto) => foto.url),
         is_active: false,
       })
       .select('id, title')
       .single();
 
     if (error) {
+      await removerFotosImportadas(fotosImportadas.map((foto) => foto.path));
       console.error('Erro ao salvar imóvel importado do Airbnb:', error);
       return NextResponse.json(
         { error: 'Os dados foram revisados, mas o imóvel não pôde ser salvo. Confira as permissões de gravação e as colunas da tabela properties.' },

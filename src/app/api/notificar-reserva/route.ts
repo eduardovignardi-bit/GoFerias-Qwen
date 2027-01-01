@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createAuthenticatedSupabaseClient } from '@/lib/supabase';
+import { formatarMoeda } from '@/lib/currency';
 
 type EventoNotificacao = 'nova_solicitacao' | 'reserva_aprovada' | 'pagamento_confirmado';
 const eventosNotificacao: readonly string[] = [
@@ -277,7 +278,7 @@ export async function POST(request: Request) {
     const checkIn = formatarData(reserva.check_in);
     const checkOut = formatarData(reserva.check_out);
     const total = Number(reserva.total_price) || 0;
-    const totalFormatado = total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    const totalFormatado = formatarMoeda(total);
     const urlBase = obterUrlBase();
     const tituloHtml = escaparHtml(titulo);
     const checkInHtml = escaparHtml(checkIn);

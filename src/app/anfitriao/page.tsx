@@ -17,6 +17,7 @@ import BotaoAtivarImovel from './BotaoAtivarImovel';
 import VerificacaoAnfitriao from './VerificacaoAnfitriao';
 import GaleriaCard from '../marketplace/GaleriaCard';
 import LogoGoFerias from '@/components/LogoGoFerias';
+import { formatarMoeda } from '@/lib/currency';
 import { formatarPlural } from '@/lib/plural';
 import { limparContagemCamasDoTitulo, limparTituloImovel } from '@/lib/property-title';
 
@@ -84,17 +85,6 @@ function normalizarUrlAirbnb(valor: string): string | null {
     return null;
   }
 }
-
-const formatarMoeda = (valor: number) =>
-  (() => {
-    const centavos = Math.round((Number.isFinite(valor) ? valor : 0) * 100);
-    const sinal = centavos < 0 ? '-' : '';
-    const valorAbsoluto = Math.abs(centavos);
-    const reais = Math.floor(valorAbsoluto / 100);
-    const fracao = String(valorAbsoluto % 100).padStart(2, '0');
-    const reaisFormatados = String(reais).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-    return `${sinal}R$ ${reaisFormatados},${fracao}`;
-  })();
 
 const taxaComissaoImovel = (imovel?: Imovel) =>
   imovel?.plan_type === 'commission_5' ? PARTNER_COMMISSION_RATE : PLATFORM_COMMISSION_RATE;
@@ -577,7 +567,7 @@ export default function AreaAnfitriao() {
       }
 
       if (data.precisaAtivar) {
-        setToast({ mensagem: 'Anúncio salvo como rascunho. Escolha o Plano Parceiro (5% por reserva) ou o Plano Mensal (R$ 69,96/mês) para publicá-lo.', tipo: 'info' });
+        setToast({ mensagem: `Anúncio salvo como rascunho. Escolha Parceiro · 5% por reserva ou Mensal · ${formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês por imóvel para publicá-lo.`, tipo: 'info' });
       } else {
         setToast({ mensagem: 'Anúncio importado. Escolha um plano para ativá-lo.', tipo: 'info' });
       }
@@ -875,8 +865,7 @@ export default function AreaAnfitriao() {
               Seus espaços, com cobrança transparente
             </h2>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-              Cada imóvel anunciado deve escolher uma modalidade: Plano Parceiro, sem mensalidade e com 5% sobre as diárias, ou Plano Mensal de{' '}
-              {formatarMoeda(PROPERTY_MONTHLY_PRICE)} por imóvel, sem comissão.
+              Cada imóvel anunciado deve escolher uma modalidade: Parceiro · 5% por reserva, sem mensalidade, ou Mensal · {formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês por imóvel, sem comissão.
             </p>
           </div>
           <div className="rounded-2xl border border-cyan-100 bg-white px-5 py-4 shadow-sm lg:min-w-56">
@@ -898,13 +887,13 @@ export default function AreaAnfitriao() {
             </p>
           </div>
           <div className="px-6 py-5">
-            <span className="text-xs font-medium text-slate-500">Plano mensal</span>
+            <span className="text-xs font-medium text-slate-500">Mensal · {formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês por imóvel</span>
             <p className="mt-1 text-2xl font-bold text-slate-900">
               {carregandoDados ? '—' : quantidadeImoveisMensais}
             </p>
           </div>
           <div className="px-6 py-5">
-            <span className="text-xs font-medium text-slate-500">Plano parceiro · 5%</span>
+            <span className="text-xs font-medium text-slate-500">Parceiro · 5% por reserva</span>
             <p className="mt-1 text-2xl font-bold text-slate-900">
               {carregandoDados ? '—' : quantidadeImoveisParceiros}
             </p>
@@ -1255,7 +1244,7 @@ export default function AreaAnfitriao() {
                 <div className="border-b border-slate-100 px-5 py-4 sm:px-6">
                   <h2 id="importar-anuncio-titulo" className="font-bold text-slate-900">Adicione um espaço</h2>
                   <p className="mt-1 text-sm text-slate-500">
-                    Todo imóvel é publicado após a escolha do Plano Parceiro (5% sobre as diárias) ou do Plano Mensal ({formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês, sem comissão).
+                    Todo imóvel é publicado após a escolha de Parceiro · 5% por reserva ou Mensal · {formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês por imóvel, sem comissão.
                   </p>
                 </div>
                 <form onSubmit={handleImportar} className="space-y-4 p-5 sm:p-6">
@@ -1301,7 +1290,7 @@ export default function AreaAnfitriao() {
                           <span className="mt-2 block text-xs text-slate-500">
                             Reconhecido localmente
                             {dadosManuaisDetectados.title ? `: ${dadosManuaisDetectados.title}` : ''}
-                            {dadosManuaisDetectados.pricePerNight ? ` · R$ ${dadosManuaisDetectados.pricePerNight} por noite` : ''}
+                            {dadosManuaisDetectados.pricePerNight ? ` · ${formatarMoeda(Number(dadosManuaisDetectados.pricePerNight))} por noite` : ''}
                             {dadosManuaisDetectados.guests ? ` · ${dadosManuaisDetectados.guests} hóspedes` : ''}.
                           </span>
                         )}
@@ -1338,7 +1327,7 @@ export default function AreaAnfitriao() {
                   </span>
                   <h3 className="font-semibold text-slate-900">Seu primeiro espaço começa aqui</h3>
                   <p className="mx-auto mt-2 max-w-md text-sm text-slate-500">
-                    Importe seu anúncio e escolha o Plano Parceiro (5% sobre as diárias) ou o Plano Mensal de {formatarMoeda(PROPERTY_MONTHLY_PRICE)} por imóvel.
+                    Importe seu anúncio e escolha Parceiro · 5% por reserva ou Mensal · {formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês por imóvel.
                   </p>
                   <a
                     href="#importar-imovel"
@@ -1362,9 +1351,9 @@ export default function AreaAnfitriao() {
                     const totalFotos = quantidadeFotos || (imovel.image_url ? 1 : 0);
                     const statusAtualizando = !!imoveisAtualizando[imovel.id];
                     const planoDoImovel = imovel.plan_type === 'commission_5'
-                      ? 'Plano Parceiro · 5% por reserva'
+                      ? 'Parceiro · 5% por reserva'
                       : imovel.plan_type === 'monthly_fixed' || imovel.is_paid_slot
-                        ? `Plano Mensal · ${formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês`
+                        ? `Mensal · ${formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês por imóvel`
                         : 'Escolher plano';
                     const classeSeloPlano = imovel.plan_type === 'commission_5'
                       ? 'border-emerald-800/70 bg-emerald-600/95 text-white hover:bg-emerald-700 focus-visible:ring-offset-emerald-900'
@@ -1561,8 +1550,8 @@ export default function AreaAnfitriao() {
             <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
               <h2 className="text-lg font-bold text-slate-900">Como funciona a cobrança</h2>
               <div className="mt-4 grid gap-4 text-sm leading-6 text-slate-600 sm:grid-cols-2">
-                <p><strong className="text-slate-900">Plano Parceiro:</strong> R$ 0,00 de mensalidade fixa e 5% de comissão somente sobre o valor das diárias. A taxa de limpeza é integralmente do anfitrião.</p>
-                <p><strong className="text-slate-900">Plano Mensal:</strong> {formatarMoeda(PROPERTY_MONTHLY_PRICE)} por imóvel ao mês e 0% de comissão sobre as reservas.</p>
+                <p><strong className="text-slate-900">Parceiro · 5% por reserva:</strong> sem mensalidade e com comissão somente sobre o valor das diárias. A taxa de limpeza é integralmente do anfitrião.</p>
+                <p><strong className="text-slate-900">Mensal · {formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês por imóvel:</strong> 0% de comissão sobre as reservas.</p>
               </div>
             </section>
           </div>

@@ -3,6 +3,7 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { formatarMoeda } from '@/lib/currency';
 import { supabase } from '@/lib/supabase';
 import LogoGoFerias from '@/components/LogoGoFerias';
 
@@ -452,7 +453,7 @@ export default function MinhasViagens() {
                           >
                             {pagandoId === reserva.id
                               ? 'Abrindo Mercado Pago...'
-                              : `Pagar agora · R$ ${Number(reserva.total_price).toFixed(2)}`}
+                              : `Pagar agora · ${formatarMoeda(Number(reserva.total_price) || 0)}`}
                           </button>
                         </div>
                       )}
@@ -462,7 +463,7 @@ export default function MinhasViagens() {
                   <div className="px-5 py-3.5 bg-gray-50 border-t border-gray-100 flex items-center justify-between">
                     <div className="text-xs text-gray-600">
                       Total ({reserva.nights} noite{reserva.nights > 1 ? 's' : ''}):{' '}
-                      <strong className="text-gray-900 text-sm">R$ {Number(reserva.total_price).toFixed(2)}</strong>
+                      <strong className="text-gray-900 text-sm">{formatarMoeda(Number(reserva.total_price) || 0)}</strong>
                     </div>
                     <Link
                       href={`/imovel/${imovel.id}`}

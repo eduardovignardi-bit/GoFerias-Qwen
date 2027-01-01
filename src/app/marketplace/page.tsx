@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase';
 import GaleriaCard from './GaleriaCard';
 import { limparContagemCamasDoTitulo, limparTituloImovel } from '@/lib/property-title';
 import LogoGoFerias from '@/components/LogoGoFerias';
+import { formatarMoeda } from '@/lib/currency';
 import { formatarPlural } from '@/lib/plural';
 
 type Coordenadas = {
@@ -352,12 +353,12 @@ export default function Marketplace() {
 
                     <div className="mt-1.5 flex flex-wrap items-baseline gap-1">
                       <strong className="text-[15px] font-semibold text-gray-900">
-                        R$ {Number(imovel.price_per_night || 0).toLocaleString('pt-BR')}
+                        {formatarMoeda(Number(imovel.price_per_night) || 0)}
                       </strong>
                       <span className="text-sm text-gray-600">noite</span>
                       {Number(imovel.cleaning_fee) > 0 && (
                         <span className="ml-1 text-xs text-gray-400">
-                          (+ R$ {Number(imovel.cleaning_fee).toLocaleString('pt-BR')} limpeza)
+                          (+ {formatarMoeda(Number(imovel.cleaning_fee))} limpeza)
                         </span>
                       )}
                     </div>

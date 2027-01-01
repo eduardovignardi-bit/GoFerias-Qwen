@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { formatarMoeda } from '@/lib/currency';
 import { limparContagemCamasDoTitulo, limparTituloImovel } from '@/lib/property-title';
 import GeradorVideoDivulgacao from './GeradorVideoDivulgacao';
 
@@ -23,7 +24,7 @@ export default function ModalDivulgarImovel({
   const cidade = imovel.city?.trim() || 'Brasil';
   const diaria = Number(imovel.price_per_night);
   const diariaFormatada = Number.isFinite(diaria) && diaria > 0
-    ? diaria.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+    ? formatarMoeda(diaria)
     : 'Consulte as diárias';
   const link = `https://www.goferias.com.br/divulgar/${encodeURIComponent(imovel.id)}`;
   const legenda = `${titulo} em ${cidade}\nDiárias a partir de ${diariaFormatada}\nReserva direta com o anfitrião. Zero taxa para o hóspede.\n${link}`;

@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { formatarMoeda } from '@/lib/currency';
 import { supabase } from '@/lib/supabase';
 import PainelIcal from './PainelIcal';
 
@@ -139,7 +140,7 @@ export default function ModalCalendarioProprietario({ imovel, userId, onClose }:
             {reservas.map((r) => (
               <div key={r.id} className="text-xs p-2 rounded-lg border bg-gray-50 flex justify-between">
                 <span>{isBloqueio(r.status) ? 'Bloqueio/iCal' : 'Reserva'}: {formatarDataCurta(r.check_in)} a {formatarDataCurta(r.check_out)}</span>
-                {!isBloqueio(r.status) && <strong>R$ {Number(r.total_price).toFixed(2)}</strong>}
+                {!isBloqueio(r.status) && <strong>{formatarMoeda(Number(r.total_price) || 0)}</strong>}
               </div>
             ))}
           </div>

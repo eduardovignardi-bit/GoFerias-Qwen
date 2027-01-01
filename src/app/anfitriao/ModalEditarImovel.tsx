@@ -1,5 +1,6 @@
 'use client';
 import { LISTA_COMODIDADES } from '@/lib/comodidades';
+import { formatarMoeda as formatarValorMoeda } from '@/lib/currency';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { supabase } from '@/lib/supabase';
 import { limparTituloImovel } from '@/lib/property-title';
@@ -80,8 +81,7 @@ type DadosPrecificacao = {
 const marcacaoComodidades = '\n\nComodidades informadas: ';
 const TARIFA_VAZIA = { label: '', start_date: '', end_date: '', nightly_price: '' };
 
-const formatarMoeda = (centavos: number) =>
-  new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(centavos / 100);
+const formatarMoeda = (centavos: number) => formatarValorMoeda(centavos / 100);
 
 function separarComodidades(descricao: string) {
   const indice = descricao.lastIndexOf(marcacaoComodidades);

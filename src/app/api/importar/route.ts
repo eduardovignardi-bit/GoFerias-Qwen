@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { qwenClient } from '@/lib/openai';
 import { createAuthenticatedSupabaseClient } from '@/lib/supabase';
+import { removerFotosImportadas, salvarFotosImportadas } from '@/lib/server/property-images';
 import { extrairDadosAirbnbDoTexto } from '@/lib/airbnb-text-extractor';
 import { limparTituloImovel } from '@/lib/property-title';
 
@@ -209,6 +210,7 @@ export async function POST(request: Request) {
       }
     }
 
+    const fotosImportadas = await salvarFotosImportadas(fotoCapa ? [fotoCapa] : [], user.id);
     const { data: novoImovel, error: insertError } = await supabaseAutenticado
       .from('properties')
       .insert([
@@ -226,14 +228,18 @@ export async function POST(request: Request) {
           beds: dadosImovel.camas,
           bathrooms: dadosImovel.banheiros,
           airbnb_url: url,
-          image_url: fotoCapa,
+          image_url: fotosImportadas[0]?.url || '',
+          images: fotosImportadas.map((foto) => foto.url),
           is_active: false,
         },
       ])
       .select()
       .single();
 
-    if (insertError) throw insertError;
+    if (insertError) {
+      await removerFotosImportadas(fotosImportadas.map((foto) => foto.path));
+      throw insertError;
+    }
 
     return NextResponse.json({
       sucesso: true,

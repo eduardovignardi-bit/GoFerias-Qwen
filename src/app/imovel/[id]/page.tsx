@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { cache } from 'react';
 import type { Metadata } from 'next';
+import { formatarMoeda } from '@/lib/currency';
 import { supabase } from '@/lib/supabase';
 import { formatarPlural } from '@/lib/plural';
 import ConteudoImovel from './ConteudoImovel';
@@ -80,7 +81,7 @@ function obterDescricao(imovel: ImovelSeo): string {
     .replace(/\s+/g, ' ')
     .trim()
     || (Number.isFinite(diaria) && diaria > 0
-      ? `Diárias a partir de ${diaria.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}.`
+      ? `Diárias a partir de ${formatarMoeda(diaria)}.`
       : 'Veja fotos, valores e disponibilidade deste imóvel para temporada no GoFérias.'));
   return resumo.slice(0, 155);
 }
@@ -131,11 +132,7 @@ export async function generateMetadata({
     : '';
   const tituloImovel = `${obterTitulo(imovel)}${quantidadeCamas}`;
   const destino = obterDestino(imovel);
-  const diaria = Number(imovel.price_per_night);
-  const valorFormatado = Number.isFinite(diaria) && diaria > 0
-    ? diaria.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    : 'consulte valores';
-  const title = `${tituloImovel} em ${destino} — Diárias a partir de R$ ${valorFormatado} | GoFérias`;
+  const title = `${tituloImovel} em ${destino} | GoFérias`;
   const description = obterDescricao(imovel);
   const foto = obterFotoPrincipal(imovel);
   const url = `${DOMINIO}/imovel/${encodeURIComponent(id)}`;

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import GaleriaCard from './marketplace/GaleriaCard';
 import ModalAutenticacao from '@/components/ModalAutenticacao';
 import LogoGoFerias from '@/components/LogoGoFerias';
+import { formatarMoeda } from '@/lib/currency';
 import { formatarPlural } from '@/lib/plural';
 import { supabase } from '@/lib/supabase';
 import { limparContagemCamasDoTitulo, limparTituloImovel } from '@/lib/property-title';
@@ -17,7 +18,9 @@ export type Imovel = {
   city?: string | null;
   state?: string | null;
   guests?: number | null;
+  bedrooms?: number | null;
   beds?: number | null;
+  bathrooms?: number | null;
   price_per_night?: number | string | null;
   cleaning_fee?: number | string | null;
   instant_book?: boolean | null;
@@ -34,6 +37,43 @@ type IntencaoAutenticacao =
   | { tipo: 'reservar'; imovelId: string }
   | { tipo: 'favoritar' }
   | null;
+
+function SeloAnfitriaoVerificado({ imovelId }: { imovelId: string }) {
+  const [verificado, setVerificado] = useState(false);
+
+  useEffect(() => {
+    let ativo = true;
+    const buscarVerificacao = async () => {
+      try {
+        const resposta = await fetch(`/api/imovel/${encodeURIComponent(imovelId)}/anfitriao-verificado`);
+        if (!resposta.ok) throw new Error(`Falha ao carregar selo do anfitrião (HTTP ${resposta.status}).`);
+        const dados: unknown = await resposta.json();
+        if (
+          ativo && typeof dados === 'object' && dados !== null &&
+          'nome' in dados && typeof dados.nome === 'string' &&
+          'foto' in dados && typeof dados.foto === 'string'
+        ) {
+          setVerificado(true);
+        }
+      } catch (error) {
+        if (ativo) console.error('Erro ao carregar selo do anfitrião:', error);
+      }
+    };
+
+    void buscarVerificacao();
+    return () => {
+      ativo = false;
+    };
+  }, [imovelId]);
+
+  if (!verificado) return null;
+  return (
+    <span className="mb-2 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
+      <span aria-hidden="true">✓</span>
+      Anfitrião verificado
+    </span>
+  );
+}
 
 function dataLocalHoje(): string {
   const hoje = new Date();
@@ -368,7 +408,7 @@ export default function Vitrine({
               Aluguel de temporada direto com o anfitrião
             </h1>
             <p className="mt-1 text-xs leading-5 text-gray-600 sm:text-sm lg:whitespace-nowrap lg:leading-4">
-              Reserve em todo o Brasil com transparência e zero taxa de intermediação para o hóspede.
+              Reserve na Grande Florianópolis e região com transparência e zero taxa de intermediação para o hóspede.
             </p>
 
             <form onSubmit={buscar} className="mt-2 grid grid-cols-3 gap-1.5 rounded-2xl border border-gray-100 bg-white p-2 shadow-lg sm:gap-2 lg:mt-1 lg:grid-cols-4 lg:rounded-full lg:p-1.5">
@@ -533,6 +573,7 @@ export default function Vitrine({
                       Reserva Instantânea
                     </span>
                   )}
+                  <SeloAnfitriaoVerificado imovelId={imovel.id} />
                   <p className="text-xs font-semibold uppercase tracking-wide text-[#155E75]">
                     {[imovel.neighborhood, imovel.city].filter(Boolean).join(', ') || 'Brasil'}
                   </p>
@@ -544,19 +585,27 @@ export default function Vitrine({
                     </p>
                   )}
                   <p className="mt-1 text-sm text-gray-500">
-                    {imovel.guests ? `Até ${imovel.guests} hóspedes` : 'Confira os detalhes do imóvel'}
-                    {typeof imovel.beds === 'number' && Number.isFinite(imovel.beds) && ` · ${imovel.beds} ${formatarPlural(imovel.beds, 'cama', 'camas')}`}
+                    {[
+                      typeof imovel.bedrooms === 'number' && Number.isFinite(imovel.bedrooms) &&
+                        `${imovel.bedrooms} ${formatarPlural(imovel.bedrooms, 'quarto', 'quartos')}`,
+                      typeof imovel.bathrooms === 'number' && Number.isFinite(imovel.bathrooms) &&
+                        `${imovel.bathrooms} ${formatarPlural(imovel.bathrooms, 'banheiro', 'banheiros')}`,
+                      typeof imovel.guests === 'number' && Number.isFinite(imovel.guests) &&
+                        `${imovel.guests} ${formatarPlural(imovel.guests, 'hóspede', 'hóspedes')}`,
+                      typeof imovel.beds === 'number' && Number.isFinite(imovel.beds) &&
+                        `${imovel.beds} ${formatarPlural(imovel.beds, 'cama', 'camas')}`,
+                    ].filter(Boolean).join(' · ') || 'Confira os detalhes do imóvel'}
                   </p>
                   <div className="mt-4 flex items-end justify-between gap-3">
                     <div className="text-sm text-gray-600">
                       <p>
                         <strong className="text-base text-gray-900">
-                          R$ {Number(imovel.price_per_night || 0).toLocaleString('pt-BR')}
+                          {formatarMoeda(Number(imovel.price_per_night) || 0)}
                         </strong>{' '}
                         / noite
                       </p>
                       <p className="text-xs text-gray-500">
-                        Taxa de limpeza: R$ {Number(imovel.cleaning_fee ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        Taxa de limpeza: {formatarMoeda(Number(imovel.cleaning_fee) || 0)}
                       </p>
                     </div>
                     <button
