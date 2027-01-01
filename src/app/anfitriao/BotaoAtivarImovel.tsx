@@ -10,6 +10,7 @@ type Props = {
   onActivated?: () => void;
   triggerLabel?: string;
   triggerClassName?: string;
+  showChevron?: boolean;
 };
 
 async function lerResposta(resposta: Response) {
@@ -26,6 +27,7 @@ export default function BotaoAtivarImovel({
   onActivated,
   triggerLabel = 'Escolher plano',
   triggerClassName,
+  showChevron = false,
 }: Props) {
   const [mostrarPlanos, setMostrarPlanos] = useState(false);
   const [gerando, setGerando] = useState(false);
@@ -117,7 +119,19 @@ export default function BotaoAtivarImovel({
         }}
         className={triggerClassName ?? 'rounded-lg bg-[#E87722] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#d16617]'}
       >
-        {triggerLabel}
+        <span className="min-w-0">{triggerLabel}</span>
+        {showChevron && (
+          <svg
+            aria-hidden="true"
+            className="h-3.5 w-3.5 shrink-0"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <path d="m7 4 6 6-6 6" />
+          </svg>
+        )}
       </button>
 
       {mostrarPlanos && typeof document !== 'undefined' && createPortal(

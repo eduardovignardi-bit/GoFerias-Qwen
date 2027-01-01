@@ -1361,6 +1361,16 @@ export default function AreaAnfitriao() {
                       : 0;
                     const totalFotos = quantidadeFotos || (imovel.image_url ? 1 : 0);
                     const statusAtualizando = !!imoveisAtualizando[imovel.id];
+                    const planoDoImovel = imovel.plan_type === 'commission_5'
+                      ? 'Plano Parceiro · 5% por reserva'
+                      : imovel.plan_type === 'monthly_fixed' || imovel.is_paid_slot
+                        ? `Plano Mensal · ${formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês`
+                        : 'Escolher plano';
+                    const classeSeloPlano = imovel.plan_type === 'commission_5'
+                      ? 'border-emerald-800/70 bg-emerald-600/95 text-white hover:bg-emerald-700 focus-visible:ring-offset-emerald-900'
+                      : imovel.plan_type === 'monthly_fixed' || imovel.is_paid_slot
+                        ? 'border-slate-600 bg-slate-900/90 text-white hover:bg-slate-800 focus-visible:ring-offset-slate-950'
+                        : 'border-[#c55d14] bg-[#E87722] text-white hover:bg-[#d16617] focus-visible:ring-offset-[#8a3f12]';
 
                     return (
                       <article key={imovel.id} className="group overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
@@ -1370,22 +1380,13 @@ export default function AreaAnfitriao() {
                             <span className={`h-2 w-2 rounded-full ${imovel.is_active ? 'bg-emerald-500' : 'bg-amber-500'}`} />
                             {imovel.is_active ? 'Ativo' : 'Inativo'}
                           </span>
-                          {imovel.plan_type === 'commission_5' ? (
-                            <span className="absolute right-3 top-3 rounded-full bg-emerald-600/95 px-3 py-1.5 text-xs font-semibold text-white shadow-sm">
-                              Plano Parceiro · 5% por reserva
-                            </span>
-                          ) : imovel.plan_type === 'monthly_fixed' || imovel.is_paid_slot ? (
-                            <span className="absolute right-3 top-3 rounded-full bg-slate-900/90 px-3 py-1.5 text-xs font-semibold text-white shadow-sm">
-                              Plano Mensal · {formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês
-                            </span>
-                          ) : (
-                            <BotaoAtivarImovel
-                              imovel={imovel}
-                              onActivated={recarregarDadosUsuario}
-                              triggerLabel="Escolha um plano"
-                              triggerClassName="absolute right-3 top-3 rounded-full bg-slate-900/90 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800"
-                            />
-                          )}
+                          <BotaoAtivarImovel
+                            imovel={imovel}
+                            onActivated={recarregarDadosUsuario}
+                            triggerLabel={planoDoImovel}
+                            showChevron
+                            triggerClassName={`absolute right-3 top-3 inline-flex max-w-[calc(100%_-_5rem)] cursor-pointer items-center justify-center gap-1.5 rounded-full border px-3 py-2 text-center text-[11px] font-semibold leading-tight shadow-sm transition duration-150 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 ${classeSeloPlano}`}
+                          />
                           <span className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-slate-950/70 px-2.5 py-1.5 text-xs font-medium text-white backdrop-blur-sm">
                             <IconePainel nome="camera" className="h-3.5 w-3.5" />
                             {totalFotos} {totalFotos === 1 ? 'foto' : 'fotos'}
