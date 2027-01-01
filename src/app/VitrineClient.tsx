@@ -50,8 +50,7 @@ function SeloAnfitriaoVerificado({ imovelId }: { imovelId: string }) {
         const dados: unknown = await resposta.json();
         if (
           ativo && typeof dados === 'object' && dados !== null &&
-          'nome' in dados && typeof dados.nome === 'string' &&
-          'foto' in dados && typeof dados.foto === 'string'
+          'verificado' in dados && dados.verificado === true
         ) {
           setVerificado(true);
         }

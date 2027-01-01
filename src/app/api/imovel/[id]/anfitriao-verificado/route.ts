@@ -32,13 +32,22 @@ export async function GET(
     if (verificationError) throw verificationError;
     if (!verification) return NextResponse.json({});
 
-    const { data: foto, error: fotoError } = await admin.storage
-      .from(BUCKET)
-      .createSignedUrl(verification.photo_path, 3600);
-    if (fotoError) throw fotoError;
+    let fotoUrl: string | null = null;
+    try {
+      const { data: foto, error: fotoError } = await admin.storage
+        .from(BUCKET)
+        .createSignedUrl(verification.photo_path, 3600);
+      if (fotoError) {
+        console.error('Não foi possível gerar a foto assinada do anfitrião verificado:', fotoError);
+      } else {
+        fotoUrl = foto.signedUrl;
+      }
+    } catch (error) {
+      console.error('Não foi possível gerar a foto assinada do anfitrião verificado:', error);
+    }
 
     return NextResponse.json(
-      { nome: verification.host_name, foto: foto.signedUrl },
+      { verificado: true, nome: verification.host_name, foto: fotoUrl },
       { headers: { 'Cache-Control': 'private, no-store' } }
     );
   } catch (error) {
