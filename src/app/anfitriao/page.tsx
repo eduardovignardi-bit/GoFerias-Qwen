@@ -1370,17 +1370,22 @@ export default function AreaAnfitriao() {
                             <span className={`h-2 w-2 rounded-full ${imovel.is_active ? 'bg-emerald-500' : 'bg-amber-500'}`} />
                             {imovel.is_active ? 'Ativo' : 'Inativo'}
                           </span>
-                          <span className={`absolute right-3 top-3 rounded-full px-3 py-1.5 text-xs font-semibold shadow-sm ${
-                            imovel.plan_type === 'commission_5'
-                              ? 'bg-emerald-600/95 text-white'
-                              : 'bg-slate-900/90 text-white'
-                          }`}>
-                            {imovel.plan_type === 'commission_5'
-                              ? 'Plano Parceiro · 5% por reserva'
-                              : imovel.plan_type === 'monthly_fixed' || imovel.is_paid_slot
-                                ? `Plano Mensal · ${formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês`
-                                : 'Escolha um plano'}
-                          </span>
+                          {imovel.plan_type === 'commission_5' ? (
+                            <span className="absolute right-3 top-3 rounded-full bg-emerald-600/95 px-3 py-1.5 text-xs font-semibold text-white shadow-sm">
+                              Plano Parceiro · 5% por reserva
+                            </span>
+                          ) : imovel.plan_type === 'monthly_fixed' || imovel.is_paid_slot ? (
+                            <span className="absolute right-3 top-3 rounded-full bg-slate-900/90 px-3 py-1.5 text-xs font-semibold text-white shadow-sm">
+                              Plano Mensal · {formatarMoeda(PROPERTY_MONTHLY_PRICE)}/mês
+                            </span>
+                          ) : (
+                            <BotaoAtivarImovel
+                              imovel={imovel}
+                              onActivated={recarregarDadosUsuario}
+                              triggerLabel="Escolha um plano"
+                              triggerClassName="absolute right-3 top-3 rounded-full bg-slate-900/90 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800"
+                            />
+                          )}
                           <span className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-slate-950/70 px-2.5 py-1.5 text-xs font-medium text-white backdrop-blur-sm">
                             <IconePainel nome="camera" className="h-3.5 w-3.5" />
                             {totalFotos} {totalFotos === 1 ? 'foto' : 'fotos'}

@@ -8,6 +8,8 @@ import { PROPERTY_MONTHLY_PRICE } from '@/lib/billing';
 type Props = {
   imovel: { id: string };
   onActivated?: () => void;
+  triggerLabel?: string;
+  triggerClassName?: string;
 };
 
 async function lerResposta(resposta: Response) {
@@ -19,7 +21,12 @@ async function lerResposta(resposta: Response) {
   }
 }
 
-export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
+export default function BotaoAtivarImovel({
+  imovel,
+  onActivated,
+  triggerLabel = 'Escolher plano',
+  triggerClassName,
+}: Props) {
   const [mostrarPlanos, setMostrarPlanos] = useState(false);
   const [gerando, setGerando] = useState(false);
   const [aceitouTermos, setAceitouTermos] = useState(false);
@@ -101,15 +108,16 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
     <>
       <button
         type="button"
+        aria-haspopup="dialog"
         onClick={(event) => {
           event.stopPropagation();
           setErro('');
           setAceitouTermos(false);
           setMostrarPlanos(true);
         }}
-        className="rounded-lg bg-[#E87722] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#d16617]"
+        className={triggerClassName ?? 'rounded-lg bg-[#E87722] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#d16617]'}
       >
-        Escolher plano
+        {triggerLabel}
       </button>
 
       {mostrarPlanos && typeof document !== 'undefined' && createPortal(
@@ -183,10 +191,10 @@ export default function BotaoAtivarImovel({ imovel, onActivated }: Props) {
                 <h3 className="font-bold text-slate-900">Plano Mensal Fixo</h3>
                 <p className="mt-2 text-2xl font-bold text-slate-950">
                   R$ {PROPERTY_MONTHLY_PRICE.toFixed(2).replace('.', ',')}
-                  <span className="text-sm font-medium text-slate-500">/mês</span>
+                  <span className="text-sm font-medium text-slate-500">/mês por imóvel</span>
                 </p>
                 <p className="mt-2 flex-1 text-sm leading-6 text-slate-600">
-                  0% de comissão por reserva. A ativação ocorre após a autorização da assinatura no Mercado Pago.
+                  0% de comissão por reserva. O plano só ativa após o webhook confirmar o pagamento. Até lá, este imóvel permanece no plano atual ou sem plano.
                 </p>
                 <button
                   type="button"

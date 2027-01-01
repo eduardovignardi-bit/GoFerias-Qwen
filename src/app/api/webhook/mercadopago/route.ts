@@ -129,15 +129,22 @@ export async function POST(request: Request) {
 
     if (
       imovelId &&
-      ['authorized', 'paused', 'cancelled', 'pending'].includes(assinatura.status || '') &&
+      ['authorized', 'paused', 'cancelled'].includes(assinatura.status || '') &&
       assinatura.auto_recurring?.currency_id === 'BRL' &&
       valorAssinaturaCentavos === valorEsperadoCentavos
     ) {
-      const ativarImovel = assinatura.status === 'authorized';
-      const { error: erroAssinatura } = await supabaseAdmin
+      const consulta = supabaseAdmin
         .from('properties')
-        .update({ is_active: ativarImovel, is_paid_slot: true, plan_type: 'monthly_fixed' })
+        .update(
+          assinatura.status === 'authorized'
+            ? { is_active: true, is_paid_slot: true, plan_type: 'monthly_fixed' }
+            : { is_active: false }
+        )
         .eq('id', imovelId);
+      if (assinatura.status !== 'authorized') {
+        consulta.eq('plan_type', 'monthly_fixed');
+      }
+      const { error: erroAssinatura } = await consulta;
 
       if (erroAssinatura) throw erroAssinatura;
     }

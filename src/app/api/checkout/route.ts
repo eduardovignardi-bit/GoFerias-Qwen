@@ -9,7 +9,6 @@ type MercadoPagoError = {
 };
 
 type MercadoPagoSubscriptionResponse = MercadoPagoError & {
-  id?: string;
   init_point?: string;
   sandbox_init_point?: string;
 };
@@ -39,7 +38,6 @@ function parsearRespostaMercadoPago(texto: string): MercadoPagoSubscriptionRespo
     message: typeof registro.message === 'string' ? registro.message : undefined,
     error: typeof registro.error === 'string' ? registro.error : undefined,
     cause: causas,
-    id: typeof registro.id === 'string' ? registro.id : undefined,
     init_point: typeof registro.init_point === 'string' ? registro.init_point : undefined,
     sandbox_init_point:
       typeof registro.sandbox_init_point === 'string' ? registro.sandbox_init_point : undefined,
@@ -96,7 +94,7 @@ export async function POST(request: Request) {
 
     const { data: imovel, error: erroImovel } = await supabase
       .from('properties')
-      .select('id, title, owner_id, is_active, plan_type')
+      .select('id, title, owner_id, is_active, plan_type, is_paid_slot')
       .eq('id', propertyId)
       .eq('owner_id', user.id)
       .maybeSingle();
@@ -105,7 +103,11 @@ export async function POST(request: Request) {
     if (!imovel) {
       return NextResponse.json({ error: 'Imóvel não encontrado ou sem permissão para ativá-lo.' }, { status: 404 });
     }
-    if (imovel.is_active) {
+    if (
+      imovel.is_active &&
+      (imovel.is_paid_slot ||
+        (imovel.plan_type !== null && imovel.plan_type !== 'free'))
+    ) {
       return NextResponse.json({ error: 'Este imóvel já está ativo.' }, { status: 409 });
     }
 
@@ -143,35 +145,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: mensagem }, { status: 502 });
     }
 
-    const { data: planoSalvo, error: erroPlano } = await supabase
-      .from('properties')
-      .update({ plan_type: 'monthly_fixed', is_paid_slot: true })
-      .eq('id', propertyId)
-      .eq('owner_id', user.id)
-      .select('id')
-      .maybeSingle();
-    if (erroPlano || !planoSalvo) {
-      console.error('Não foi possível gravar o plano mensal do imóvel:', erroPlano);
-      if (dadosMp.id) {
-        await fetch(`https://api.mercadopago.com/preapproval/${encodeURIComponent(dadosMp.id)}`, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({ status: 'paused' }),
-        }).catch((erro: unknown) => console.error('Não foi possível pausar a assinatura sem plano salvo:', erro));
-      }
-      throw new Error(
-        `Assinatura criada, mas o plano não foi salvo no imóvel: ${erroPlano?.message || 'atualização sem registro retornado.'}`
-      );
-    }
-
     const checkoutUrl =
       accessToken.startsWith('TEST-') && dadosMp.sandbox_init_point
         ? dadosMp.sandbox_init_point
         : dadosMp.init_point;
-    return NextResponse.json({ checkoutUrl, subscriptionId: dadosMp.id });
+    return NextResponse.json({ checkoutUrl });
   } catch (error) {
     console.error('Erro em /api/checkout:', error);
     return NextResponse.json(

@@ -28,7 +28,7 @@ export async function POST(request: Request) {
 
     const { data: imovel, error: erroImovel } = await supabase
       .from('properties')
-      .select('id, is_active')
+      .select('id, is_active, plan_type, is_paid_slot')
       .eq('id', propertyId)
       .eq('owner_id', user.id)
       .maybeSingle();
@@ -36,7 +36,11 @@ export async function POST(request: Request) {
     if (!imovel) {
       return NextResponse.json({ error: 'Imóvel não encontrado ou sem permissão para ativá-lo.' }, { status: 404 });
     }
-    if (imovel.is_active) {
+    if (
+      imovel.is_active &&
+      (imovel.is_paid_slot ||
+        (imovel.plan_type !== null && imovel.plan_type !== 'free'))
+    ) {
       return NextResponse.json({ error: 'Este imóvel já está ativo.' }, { status: 409 });
     }
 
