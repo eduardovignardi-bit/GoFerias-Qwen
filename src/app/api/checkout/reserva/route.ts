@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { calcularDiariasPorPeriodo } from '@/lib/pricing';
+import { formatarPlural } from '@/lib/plural';
 
 export async function POST(request: Request) {
   try {
@@ -112,8 +113,8 @@ export async function POST(request: Request) {
     const isLocalhost = urlBase.includes('localhost') || urlBase.includes('127.0.0.1');
 
     const tituloItem = imovel?.title
-      ? `Reserva GoFérias: ${imovel.title} (${noites} noite(s))`
-      : `Reserva de Hospedagem GoFérias (${noites} noite(s))`;
+      ? `Reserva GoFérias: ${imovel.title} (${noites} ${formatarPlural(noites, 'noite', 'noites')})`
+      : `Reserva de Hospedagem GoFérias (${noites} ${formatarPlural(noites, 'noite', 'noites')})`;
 
     const preferencia: Record<string, unknown> = {
       items: [

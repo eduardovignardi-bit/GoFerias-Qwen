@@ -1,6 +1,7 @@
 'use client';
 import { useState, type FormEvent } from 'react';
 import { supabase } from '@/lib/supabase';
+import { formatarPlural } from '@/lib/plural';
 
 type Props = {
   imovel: { id: string; ical_url?: string | null; external_ical_url?: string | null };
@@ -43,7 +44,7 @@ export default function PainelIcal({ imovel, onSincronizado }: Props) {
         throw new Error(data.error || 'Erro ao sincronizar.');
       }
       setMensagem(
-        `Sincronização concluída! ${data.importados} bloqueio(s) importado(s); ${data.removidos || 0} cancelamento(s) removido(s).`
+        `Sincronização concluída! ${data.importados} ${formatarPlural(data.importados, 'bloqueio importado', 'bloqueios importados')}; ${data.removidos || 0} ${formatarPlural(data.removidos || 0, 'cancelamento removido', 'cancelamentos removidos')}.`
       );
       onSincronizado();
     } catch (error) {

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { calcularDiariasPorPeriodo, type TarifaSazonal } from '@/lib/pricing';
+import { formatarPlural } from '@/lib/plural';
 import ModalAutenticacao from '@/components/ModalAutenticacao';
 
 const WHATSAPP_SUPORTE = '5548991497313';
@@ -602,9 +603,9 @@ export default function WidgetReserva({
         <div className="mt-4 space-y-2 border-t border-gray-200 pt-4 text-sm text-gray-700">
           <div className="flex justify-between">
             <span>
-              Diárias ({noites} noite(s)
+              Diárias ({noites} {formatarPlural(noites, 'noite', 'noites')}
               {calculoDiarias && calculoDiarias.noitesEspeciais > 0
-                ? `: ${calculoDiarias.noitesNormais} normal(is), ${calculoDiarias.noitesEspeciais} especial(is)`
+                ? `: ${calculoDiarias.noitesNormais} ${formatarPlural(calculoDiarias.noitesNormais, 'normal', 'normais')}, ${calculoDiarias.noitesEspeciais} ${formatarPlural(calculoDiarias.noitesEspeciais, 'especial', 'especiais')}`
                 : ''})
             </span>
             <span>{formatarMoeda(subtotal)}</span>

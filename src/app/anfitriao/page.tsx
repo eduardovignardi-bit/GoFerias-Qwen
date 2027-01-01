@@ -17,6 +17,7 @@ import BotaoAtivarImovel from './BotaoAtivarImovel';
 import VerificacaoAnfitriao from './VerificacaoAnfitriao';
 import GaleriaCard from '../marketplace/GaleriaCard';
 import LogoGoFerias from '@/components/LogoGoFerias';
+import { formatarPlural } from '@/lib/plural';
 import { limparContagemCamasDoTitulo, limparTituloImovel } from '@/lib/property-title';
 
 type Imovel = {
@@ -1022,9 +1023,11 @@ export default function AreaAnfitriao() {
               Novo Imóvel
             </button>
             <p className="text-xs text-slate-500">
-              <span className="font-semibold text-slate-900">{!montado || carregandoDados ? '—' : imoveisAtivos.length}</span> ativo(s)
+              <span className="font-semibold text-slate-900">{!montado || carregandoDados ? '—' : imoveisAtivos.length}</span>{' '}
+              {!montado || carregandoDados ? 'ativos' : formatarPlural(imoveisAtivos.length, 'ativo', 'ativos')}
               <span className="mx-1.5 text-slate-300">/</span>
-              {!montado || carregandoDados ? '—' : imoveis.length} anúncio(s)
+              {!montado || carregandoDados ? '—' : imoveis.length}{' '}
+              {!montado || carregandoDados ? 'anúncios' : formatarPlural(imoveis.length, 'anúncio', 'anúncios')}
             </p>
           </div>
         </section>
@@ -1034,7 +1037,11 @@ export default function AreaAnfitriao() {
         {reservas.filter((r) => r.status === 'pending').length > 0 && (
           <div className="mb-6 rounded-2xl border-2 border-[#E87722] bg-orange-50 p-5 shadow-sm">
             <h2 className="mb-3 text-base font-bold text-slate-900">
-              Nova(s) solicitação(ões) de reserva aguardando sua aprovação ({reservas.filter((r) => r.status === 'pending').length})
+              {formatarPlural(
+                reservas.filter((r) => r.status === 'pending').length,
+                'Nova solicitação de reserva aguardando sua aprovação',
+                'Novas solicitações de reserva aguardando sua aprovação'
+              )} ({reservas.filter((r) => r.status === 'pending').length})
             </h2>
             <div className="space-y-3">
               {reservas
@@ -1049,7 +1056,7 @@ export default function AreaAnfitriao() {
                       <div>
                         <p className="text-sm font-bold text-slate-900">{imv?.title || 'Imóvel'}</p>
                         <p className="text-xs text-slate-600">
-                          {formatarData(res.check_in)} até {formatarData(res.check_out)} ({res.nights} noite(s)) — Total: {formatarMoeda(Number(res.total_price) || 0)}
+                          {formatarData(res.check_in)} até {formatarData(res.check_out)} ({res.nights} {formatarPlural(res.nights ?? 0, 'noite', 'noites')}) — Total: {formatarMoeda(Number(res.total_price) || 0)}
                         </p>
                       </div>
                       <div className="flex gap-2">
@@ -1168,7 +1175,7 @@ export default function AreaAnfitriao() {
                   {
                     label: 'Imóveis ativos',
                     value: String(imoveisAtivos.length),
-                    detail: `${imoveis.length} anúncio(s) no total`,
+                    detail: `${imoveis.length} ${formatarPlural(imoveis.length, 'anúncio', 'anúncios')} no total`,
                     icon: 'home',
                     tone: 'bg-amber-50 text-amber-700',
                   },
@@ -1388,7 +1395,7 @@ export default function AreaAnfitriao() {
                             {limparContagemCamasDoTitulo(limparTituloImovel(imovel.title)) || imovel.title}
                           </h3>
                           {typeof imovel.beds === 'number' && Number.isFinite(imovel.beds) && (
-                            <p className="mt-1 text-xs text-slate-500">{imovel.beds} cama(s)</p>
+                            <p className="mt-1 text-xs text-slate-500">{imovel.beds} {formatarPlural(imovel.beds, 'cama', 'camas')}</p>
                           )}
                           <div className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3.5 py-3">
                             <div>

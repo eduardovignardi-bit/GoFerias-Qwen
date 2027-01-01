@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase';
 import GaleriaCard from './GaleriaCard';
 import { limparContagemCamasDoTitulo, limparTituloImovel } from '@/lib/property-title';
 import LogoGoFerias from '@/components/LogoGoFerias';
+import { formatarPlural } from '@/lib/plural';
 
 type Coordenadas = {
   lat: number;
@@ -346,7 +347,7 @@ export default function Marketplace() {
 
                     <p className="mt-0.5 line-clamp-1 text-sm text-gray-500">{limparContagemCamasDoTitulo(limparTituloImovel(imovel.title)) || 'Acomodação'}</p>
                     {typeof imovel.beds === 'number' && Number.isFinite(imovel.beds) && (
-                      <p className="mt-0.5 text-xs text-gray-500">{imovel.beds} cama(s)</p>
+                      <p className="mt-0.5 text-xs text-gray-500">{imovel.beds} {formatarPlural(imovel.beds, 'cama', 'camas')}</p>
                     )}
 
                     <div className="mt-1.5 flex flex-wrap items-baseline gap-1">

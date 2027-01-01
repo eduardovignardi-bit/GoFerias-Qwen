@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import GaleriaCard from './marketplace/GaleriaCard';
 import ModalAutenticacao from '@/components/ModalAutenticacao';
 import LogoGoFerias from '@/components/LogoGoFerias';
+import { formatarPlural } from '@/lib/plural';
 import { supabase } from '@/lib/supabase';
 import { limparContagemCamasDoTitulo, limparTituloImovel } from '@/lib/property-title';
 
@@ -544,7 +545,7 @@ export default function Vitrine({
                   )}
                   <p className="mt-1 text-sm text-gray-500">
                     {imovel.guests ? `Até ${imovel.guests} hóspedes` : 'Confira os detalhes do imóvel'}
-                    {typeof imovel.beds === 'number' && Number.isFinite(imovel.beds) && ` · ${imovel.beds} cama(s)`}
+                    {typeof imovel.beds === 'number' && Number.isFinite(imovel.beds) && ` · ${imovel.beds} ${formatarPlural(imovel.beds, 'cama', 'camas')}`}
                   </p>
                   <div className="mt-4 flex items-end justify-between gap-3">
                     <div className="text-sm text-gray-600">

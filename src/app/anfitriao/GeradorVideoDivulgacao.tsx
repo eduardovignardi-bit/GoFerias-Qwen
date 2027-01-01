@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { formatarPlural } from '@/lib/plural';
 
 type Props = {
   imovelId: string;
@@ -189,7 +190,7 @@ export default function GeradorVideoDivulgacao({ imovelId, titulo, cidade, diari
       if (urls.length === 0) throw new Error('Este imóvel ainda não tem fotos para gerar o vídeo.');
 
       const selecionadas = urls.slice(0, MAX_FOTOS);
-      setStatus(`Carregando ${selecionadas.length} foto(s)...`);
+      setStatus(`Carregando ${selecionadas.length} ${formatarPlural(selecionadas.length, 'foto', 'fotos')}...`);
       const resultados = await Promise.allSettled(selecionadas.map(carregarImagem));
       const imagens = resultados
         .filter((item): item is PromiseFulfilledResult<HTMLImageElement> => item.status === 'fulfilled')

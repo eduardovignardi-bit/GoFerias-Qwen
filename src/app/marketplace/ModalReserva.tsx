@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { formatarPlural } from '@/lib/plural';
 
 type Reserva = {
   check_in: string;
@@ -315,7 +316,7 @@ export default function ModalReserva({
           {noites > 0 && (
             <>
               <div className="flex justify-between border-t border-gray-200 pt-2 text-gray-700">
-                <span>{formatarMoeda(diaria)} × {noites} noite(s)</span>
+                <span>{formatarMoeda(diaria)} × {noites} {formatarPlural(noites, 'noite', 'noites')}</span>
                 <span>{formatarMoeda(subtotalDiarias)}</span>
               </div>
               <div className="flex justify-between text-gray-700">

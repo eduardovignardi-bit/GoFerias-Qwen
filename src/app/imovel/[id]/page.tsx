@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { cache } from 'react';
 import type { Metadata } from 'next';
 import { supabase } from '@/lib/supabase';
+import { formatarPlural } from '@/lib/plural';
 import ConteudoImovel from './ConteudoImovel';
 import { limparContagemCamasDoTitulo, limparMarcadoresAvaliacao, limparTituloImovel } from '@/lib/property-title';
 
@@ -126,7 +127,7 @@ export async function generateMetadata({
   }
 
   const quantidadeCamas = typeof imovel.beds === 'number' && Number.isFinite(imovel.beds)
-    ? ` · ${imovel.beds} cama(s)`
+    ? ` · ${imovel.beds} ${formatarPlural(imovel.beds, 'cama', 'camas')}`
     : '';
   const tituloImovel = `${obterTitulo(imovel)}${quantidadeCamas}`;
   const destino = obterDestino(imovel);
@@ -201,7 +202,7 @@ async function PaginaImovelDinamica({ params, searchParams }: PaginaDetalhesImov
         '@context': 'https://schema.org',
         '@type': 'VacationRental',
         name: `${obterTitulo(imovel)}${typeof imovel.beds === 'number' && Number.isFinite(imovel.beds)
-          ? ` · ${imovel.beds} cama(s)`
+          ? ` · ${imovel.beds} ${formatarPlural(imovel.beds, 'cama', 'camas')}`
           : ''}`,
         ...(typeof imovel.beds === 'number' && Number.isFinite(imovel.beds)
           ? { numberOfBeds: imovel.beds }

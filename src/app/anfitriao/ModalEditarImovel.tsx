@@ -3,6 +3,7 @@ import { LISTA_COMODIDADES } from '@/lib/comodidades';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { supabase } from '@/lib/supabase';
 import { limparTituloImovel } from '@/lib/property-title';
+import { formatarPlural } from '@/lib/plural';
 import { PARTNER_COMMISSION_RATE, PLATFORM_COMMISSION_RATE } from '@/lib/billing';
 import GaleriaEditor from './GaleriaEditor';
 import CamposEndereco from './CamposEndereco';
@@ -582,9 +583,9 @@ export default function ModalEditarImovel({
           .filter(Boolean)
           .join(', ');
         const detalhes = [
-          Number(form.bedrooms) > 0 ? `${form.bedrooms} quarto(s)` : '',
-          Number(form.guests) > 0 ? `acomoda até ${form.guests} hóspede(s)` : '',
-          Number(form.bathrooms) > 0 ? `${form.bathrooms} banheiro(s)` : '',
+          Number(form.bedrooms) > 0 ? `${form.bedrooms} ${formatarPlural(Number(form.bedrooms), 'quarto', 'quartos')}` : '',
+          Number(form.guests) > 0 ? `acomoda até ${form.guests} ${formatarPlural(Number(form.guests), 'hóspede', 'hóspedes')}` : '',
+          Number(form.bathrooms) > 0 ? `${form.bathrooms} ${formatarPlural(Number(form.bathrooms), 'banheiro', 'banheiros')}` : '',
         ].filter(Boolean).join(', ');
 
         const textoGerado = [
@@ -736,7 +737,7 @@ export default function ModalEditarImovel({
           : 0;
       setIcalUrl(url.toString());
       setUltimaSincronizacao(sincronizadoEm);
-      setStatusIcal(`Sincronização concluída. ${importados} bloqueio(s) importado(s); ${removidos} cancelamento(s) removido(s).`);
+      setStatusIcal(`Sincronização concluída. ${importados} ${formatarPlural(importados, 'bloqueio importado', 'bloqueios importados')}; ${removidos} ${formatarPlural(removidos, 'cancelamento removido', 'cancelamentos removidos')}.`);
       onIcalSincronizado?.();
     } catch (error) {
       console.error('Erro ao sincronizar calendário iCal:', error);
@@ -1349,7 +1350,7 @@ export default function ModalEditarImovel({
                     <div className="mt-4 border-t border-cyan-200/60 pt-4">
                       <p className="mb-3 text-xs font-semibold text-cyan-900">
                         {precificacao.comparaveis.total > 0
-                          ? `Comparados: ${precificacao.comparaveis.imoveisGoFerias} imóvel(is) GoFérias e ${precificacao.comparaveis.referenciasAirbnb} referência(s) Airbnb.`
+                          ? `Comparados: ${precificacao.comparaveis.imoveisGoFerias} ${formatarPlural(precificacao.comparaveis.imoveisGoFerias, 'imóvel GoFérias', 'imóveis GoFérias')} e ${precificacao.comparaveis.referenciasAirbnb} ${formatarPlural(precificacao.comparaveis.referenciasAirbnb, 'referência Airbnb', 'referências Airbnb')}.`
                           : 'Sem comparáveis cadastrados; a sugestão usa seu preço-base atual.'}
                       </p>
                       <div className="grid gap-3 sm:grid-cols-3">
